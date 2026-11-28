@@ -131,7 +131,9 @@ export function TradePanel() {
         </div>
 
         {cfg.easyToGame && <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning"><b>Easier to game.</b> {cfg.easyToGame}</p>}
-        {buyBlocked ? (
+        {cfg.pausedReason ? (
+          <p className="rounded-md bg-no-soft px-3 py-2 text-sm text-no" role="alert"><b>Paused for an emergency.</b> {cfg.pausedReason} Claiming winnings from settled markets still works.</p>
+        ) : buyBlocked ? (
           <p className="rounded-md bg-muted px-3 py-2 text-sm" role="note">{buyBlocked}{cfg.buyBlockedReason && " You can still sell shares you already hold."}</p>
         ) : gate ?? (
           <>

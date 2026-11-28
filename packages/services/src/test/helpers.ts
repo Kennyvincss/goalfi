@@ -13,6 +13,7 @@ export class MemoryStorage implements EvidenceStorage {
     return { key, sha256, sizeBytes: bytes.byteLength };
   }
   async get(key: string) { return this.objects.get(key) ?? null; }
+  async remove(key: string) { this.objects.delete(key); }
 }
 
 /** Account-age rules default to off in tests (users are created moments before they act); integrity tests turn them on. */

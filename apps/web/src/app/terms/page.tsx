@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default function Terms() {
   const devnet = (process.env.NEXT_PUBLIC_GOALFI_CLUSTER ?? "devnet") === "devnet";
   return (
-    <LegalPage title="Terms of service" updated="23 November 2026">
+    <LegalPage title="Terms of service" updated="28 November 2026">
       <p>By using GoalFi you agree to these terms. If you don’t agree, please don’t use the service. Questions: {contactLine()}.</p>
 
       <h2>The service</h2>
@@ -26,14 +26,15 @@ export default function Terms() {
       <h2>Fair play</h2>
       <ul>
         <li>Report your own progress honestly. Don’t fake evidence, enter data by hand to pass it off as recorded, or use someone else’s device or account.</li>
-        <li>Don’t bet against a challenge you take part in or created, and don’t create extra accounts to influence results.</li>
+        <li>Don’t bet against a challenge you take part in, don’t trade on the market of a challenge you run or verify, and don’t create extra accounts to influence results.</li>
         <li>GoalFi may flag, penalize reputation, exclude evidence, suspend challenges or close accounts that break these rules. See <Link href="/connected">how auto-verification works</Link>.</li>
       </ul>
 
       <h2>Markets and risk</h2>
       <ul>
         <li>Trading carries risk; you can lose what you put in. Prices come from an automated market maker, swaps pay a protocol fee, and on-chain transactions are final.</li>
-        <li>Outcomes are decided by each challenge’s published rules and evidence, with a dispute window before settlement. GoalFi resolves markets according to those rules.</li>
+        <li>Outcomes are decided by each challenge’s published rules and evidence, with a dispute window before settlement. GoalFi resolves markets according to those rules and its <Link href="/rules">resolution policy</Link>, including what happens in unusual cases.</li>
+        <li>GoalFi may pause trading, new markets and settlement in an emergency (see the resolution policy).</li>
         <li>Prediction markets may be restricted where you live. You’re responsible for following the laws that apply to you.</li>
       </ul>
 

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { assertNotPaused } from "./safety";
 import {
   accountOldEnough,
   appMetric,
@@ -148,6 +149,7 @@ export async function confirmChallenge(ctx: ServiceContext, actor: Actor, challe
     return { challenge: confirmed, market: null };
   }
   if (market.type !== "BINARY") throw invalid("Unsupported market type");
+  await assertNotPaused(ctx, "Creating markets");
   const gw = ctx.gateway;
   if (!gw) throw new ServiceError(503, "Market creation is not configured on this server");
   const secs = (c.endDate.getTime() - now.getTime()) / 1000;
@@ -188,6 +190,7 @@ export async function createMarketOnchain(ctx: ServiceContext, marketId: string)
   const m = await ctx.db.market.findUnique({ where: { id: marketId }, include: { challenge: true } });
   if (!m) throw notFound("Market not found");
   if (m.status !== "CREATING") return m;
+  await assertNotPaused(ctx, "Creating markets");
   try {
     const res = await gw.createBinaryMarket(
       { onchainId: BigInt(m.onchainId), endTs: m.endTs, name: onchainMarketName(m.challenge.marketQuestion ?? m.challenge.title), initialPriceBps: m.initialPriceBps },

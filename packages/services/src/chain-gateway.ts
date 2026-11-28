@@ -73,5 +73,6 @@ export function createChainGateway(env: Record<string, string | undefined> = pro
       return { yes: h.yes, no: h.no };
     },
     explorerTxUrl: (sig) => explorerTxUrl(cfg, sig),
+    authorityLamports: () => connection.getBalance(keypair.publicKey),
   };
 }

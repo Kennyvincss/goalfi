@@ -34,37 +34,41 @@ model User {
   suspendedAt      DateTime?
   /// When the user finished (or dismissed) the getting-started steps.
   onboardedAt      DateTime?    @map("onboarded_at")
+  /// Set when the user deleted their account: personal details are wiped, records needed for settled markets stay anonymous.
+  deletedAt        DateTime?    @map("deleted_at")
   createdAt        DateTime     @default(now()) @map("created_at")
   updatedAt        DateTime     @updatedAt
 
-  sessions            Session[]
-  walletNonces        WalletNonce[]
-  telegramLinkCodes   TelegramLinkCode[]
-  communitiesCreated  Community[]              @relation("CommunityCreator")
-  memberships         CommunityMember[]
-  challengesCreated   Challenge[]              @relation("ChallengeCreator")
-  challengesResolved  Challenge[]              @relation("ChallengeResolver")
-  challengeRoles      ChallengeRole[]
-  participations      Participant[]
-  evidence            Evidence[]
-  verifications       Verification[]
-  disputes            Dispute[]                @relation("DisputeOpener")
-  disputesResolved    Dispute[]                @relation("DisputeResolver")
-  positions           Position[]
-  transactions        Transaction[]
-  reputationEvents    ReputationEvent[]
-  streaks             Streak[]
-  notifications       Notification[]
-  notificationPrefs   NotificationPreference[]
-  auditLogs           AuditLog[]
-  reports             Report[]                 @relation("ReportReporter")
-  reportsReviewed     Report[]                 @relation("ReportReviewer")
-  marketsResolved     Market[]                 @relation("MarketResolver")
-  connectedAccounts   ConnectedAccount[]
-  activityDaily       ActivityDaily[]
-  activityEvents      ActivityEvent[]
-  invitesCreated      CommunityInvite[]
-  categoriesCreated   Category[]
+  sessions           Session[]
+  walletNonces       WalletNonce[]
+  telegramLinkCodes  TelegramLinkCode[]
+  communitiesCreated Community[]              @relation("CommunityCreator")
+  memberships        CommunityMember[]
+  challengesCreated  Challenge[]              @relation("ChallengeCreator")
+  challengesResolved Challenge[]              @relation("ChallengeResolver")
+  challengeRoles     ChallengeRole[]
+  participations     Participant[]
+  evidence           Evidence[]
+  verifications      Verification[]
+  disputes           Dispute[]                @relation("DisputeOpener")
+  disputesResolved   Dispute[]                @relation("DisputeResolver")
+  positions          Position[]
+  transactions       Transaction[]
+  reputationEvents   ReputationEvent[]
+  streaks            Streak[]
+  notifications      Notification[]
+  notificationPrefs  NotificationPreference[]
+  auditLogs          AuditLog[]
+  reports            Report[]                 @relation("ReportReporter")
+  reportsReviewed    Report[]                 @relation("ReportReviewer")
+  marketsResolved    Market[]                 @relation("MarketResolver")
+  connectedAccounts  ConnectedAccount[]
+  activityDaily      ActivityDaily[]
+  activityEvents     ActivityEvent[]
+  invitesCreated     CommunityInvite[]
+  categoriesCreated  Category[]
+  overridesRequested OverrideRequest[]        @relation("OverrideRequester")
+  overridesDecided   OverrideRequest[]        @relation("OverrideDecider")
 
   @@map("users")
 }
@@ -244,65 +248,66 @@ enum Outcome {
 }
 
 model Challenge {
-  id                 String              @id @default(cuid())
-  slug               String              @unique
-  communityId        String?             @map("community_id")
-  community          Community?          @relation(fields: [communityId], references: [id])
-  creatorId          String              @map("creator_id")
-  creator            User                @relation("ChallengeCreator", fields: [creatorId], references: [id])
-  categoryId         String
-  category           Category            @relation(fields: [categoryId], references: [id])
-  title              String
-  description        String
-  rules              String
+  id                  String              @id @default(cuid())
+  slug                String              @unique
+  communityId         String?             @map("community_id")
+  community           Community?          @relation(fields: [communityId], references: [id])
+  creatorId           String              @map("creator_id")
+  creator             User                @relation("ChallengeCreator", fields: [creatorId], references: [id])
+  categoryId          String
+  category            Category            @relation(fields: [categoryId], references: [id])
+  title               String
+  description         String
+  rules               String
   /// Human-readable success criteria shown to everyone.
-  successCriteria    String              @map("success_criteria")
+  successCriteria     String              @map("success_criteria")
   /// Machine-checkable criteria (see @goalfi/core SuccessRule). Used to evaluate the outcome.
-  successRule        Json
-  participationReq   String?
-  evidenceReq        String
-  kind               ChallengeKind       @default(GROUP)
-  visibility         ChallengeVisibility @default(PUBLIC)
-  recurrence         Recurrence          @default(NONE)
-  parentChallengeId  String?
-  parentChallenge    Challenge?          @relation("Recurring", fields: [parentChallengeId], references: [id])
-  occurrences        Challenge[]         @relation("Recurring")
-  requiredApprovals  Int                 @default(1)
-  disputeWindowHours Int                 @default(24)
+  successRule         Json
+  participationReq    String?
+  evidenceReq         String
+  kind                ChallengeKind       @default(GROUP)
+  visibility          ChallengeVisibility @default(PUBLIC)
+  recurrence          Recurrence          @default(NONE)
+  parentChallengeId   String?
+  parentChallenge     Challenge?          @relation("Recurring", fields: [parentChallengeId], references: [id])
+  occurrences         Challenge[]         @relation("Recurring")
+  requiredApprovals   Int                 @default(1)
+  disputeWindowHours  Int                 @default(24)
   /// Hours after the end date by which verifiers must decide. Evidence not approved by then counts as rejected.
   reviewDeadlineHours Int?
   /// Settle (resolve on-chain) automatically once nothing blocks resolution, using the computed outcome.
-  autoSettle         Boolean             @default(false)
+  autoSettle          Boolean             @default(false)
   /// MANUAL = human verifiers review evidence; CONNECTED_APP = evidence comes from participants' connected accounts.
-  verificationMethod VerificationMethod  @default(MANUAL)
+  verificationMethod  VerificationMethod  @default(MANUAL)
   /// CONNECTED_APP: which metric is measured (see APP_METRICS in @goalfi/core), e.g. "steps", "github_contributions".
-  appMetric          String?
+  appMetric           String?
   /// CONNECTED_APP + daily_completion: the value that makes a day count (for "lower is better" metrics, the maximum).
-  appDailyTarget     Float?
-  maxParticipants    Int?
-  startDate          DateTime            @map("start_date")
-  endDate            DateTime            @map("end_date")
-  status             ChallengeStatus     @default(DRAFT)
-  marketEnabled      Boolean             @default(true)
+  appDailyTarget      Float?
+  maxParticipants     Int?
+  startDate           DateTime            @map("start_date")
+  endDate             DateTime            @map("end_date")
+  status              ChallengeStatus     @default(DRAFT)
+  marketEnabled       Boolean             @default(true)
   /// Market question shown on the market; the first 64 bytes become the on-chain market name.
-  marketQuestion     String?
+  marketQuestion      String?
   /// Validated @goalfi/core MarketConfig captured at creation (type, seed price, liquidity…).
-  marketConfig       Json?
-  rulesConfirmedAt   DateTime?
-  outcome            Outcome?
-  resultSummary      Json?
-  resolvedAt         DateTime?
-  resolvedById       String?
-  resolvedBy         User?               @relation("ChallengeResolver", fields: [resolvedById], references: [id])
-  suspendedReason    String?
-  createdAt          DateTime            @default(now()) @map("created_at")
-  updatedAt          DateTime            @updatedAt
+  marketConfig        Json?
+  rulesConfirmedAt    DateTime?
+  outcome             Outcome?
+  resultSummary       Json?
+  resolvedAt          DateTime?
+  resolvedById        String?
+  resolvedBy          User?               @relation("ChallengeResolver", fields: [resolvedById], references: [id])
+  suspendedReason     String?
+  createdAt           DateTime            @default(now()) @map("created_at")
+  updatedAt           DateTime            @updatedAt
 
-  roles        ChallengeRole[]
-  participants Participant[]
-  evidence     Evidence[]
-  market       Market?
-  streaks      Streak[]
+  roles            ChallengeRole[]
+  participants     Participant[]
+  evidence         Evidence[]
+  market           Market?
+  overrideRequests OverrideRequest[]
+  streaks          Streak[]
 
   @@index([status, endDate])
   @@index([categoryId])
@@ -345,14 +350,14 @@ enum ParticipantStatus {
 }
 
 model Participant {
-  id          String            @id @default(cuid())
-  challengeId String            @map("challenge_id")
-  challenge   Challenge         @relation(fields: [challengeId], references: [id], onDelete: Cascade)
-  userId      String            @map("user_id")
-  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  status      ParticipantStatus @default(JOINED)
-  joinedAt    DateTime          @default(now()) @map("joined_at")
-  completedAt DateTime?
+  id           String            @id @default(cuid())
+  challengeId  String            @map("challenge_id")
+  challenge    Challenge         @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  userId       String            @map("user_id")
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status       ParticipantStatus @default(JOINED)
+  joinedAt     DateTime          @default(now()) @map("joined_at")
+  completedAt  DateTime?
   /// Set when this participant was found holding NO shares on their own challenge (bet against themselves).
   betAgainstAt DateTime?
 
@@ -561,17 +566,17 @@ model MarketOutcome {
 }
 
 model MarketSnapshot {
-  id          String   @id @default(cuid())
-  marketId    String
-  market      Market   @relation(fields: [marketId], references: [id], onDelete: Cascade)
-  outcomeIdx  Int      @default(0)
-  yesPrice    Float
-  reserveYes  Float
-  reserveNo   Float
-  lEff        Float
-  poolValue   Float
-  slot        BigInt?
-  takenAt     DateTime @default(now())
+  id         String   @id @default(cuid())
+  marketId   String
+  market     Market   @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  outcomeIdx Int      @default(0)
+  yesPrice   Float
+  reserveYes Float
+  reserveNo  Float
+  lEff       Float
+  poolValue  Float
+  slot       BigInt?
+  takenAt    DateTime @default(now())
 
   @@index([marketId, takenAt])
   @@map("market_snapshots")
@@ -580,19 +585,19 @@ model MarketSnapshot {
 /// Cached aggregate of a user's confirmed activity per market outcome.
 /// Authoritative holdings are always read from the on-chain token accounts.
 model Position {
-  id                   String   @id @default(cuid())
-  userId               String   @map("user_id")
-  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  marketId             String   @map("market_id")
-  market               Market   @relation(fields: [marketId], references: [id], onDelete: Cascade)
-  outcome              Int // 1 = YES, 2 = NO (binary); leg index for multi
+  id            String   @id @default(cuid())
+  userId        String   @map("user_id")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  marketId      String   @map("market_id")
+  market        Market   @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  outcome       Int // 1 = YES, 2 = NO (binary); leg index for multi
   /// Total USDC spent on buys (micro). Spec column `amount`.
-  amount               BigInt   @default(0)
-  sharesBought         BigInt   @default(0)
-  sharesSold           BigInt   @default(0)
-  usdcReceived         BigInt   @default(0)
-  lastSignature        String?  @map("transaction_signature")
-  updatedAt            DateTime @updatedAt
+  amount        BigInt   @default(0)
+  sharesBought  BigInt   @default(0)
+  sharesSold    BigInt   @default(0)
+  usdcReceived  BigInt   @default(0)
+  lastSignature String?  @map("transaction_signature")
+  updatedAt     DateTime @updatedAt
 
   @@unique([userId, marketId, outcome])
   @@map("positions")
@@ -623,24 +628,24 @@ enum TxStatus {
 }
 
 model Transaction {
-  id              String    @id @default(cuid())
-  userId          String?   @map("user_id")
-  user            User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
-  marketId        String?   @map("market_id")
-  market          Market?   @relation(fields: [marketId], references: [id], onDelete: SetNull)
-  signature       String    @unique @map("transaction_signature")
-  kind            TxKind    @map("transaction_type")
-  outcome         Int?
+  id           String    @id @default(cuid())
+  userId       String?   @map("user_id")
+  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  marketId     String?   @map("market_id")
+  market       Market?   @relation(fields: [marketId], references: [id], onDelete: SetNull)
+  signature    String    @unique @map("transaction_signature")
+  kind         TxKind    @map("transaction_type")
+  outcome      Int?
   /// Input amount in micro-units (USDC or outcome tokens).
-  amount          BigInt    @default(0)
+  amount       BigInt    @default(0)
   /// Observed output in micro-units, from confirmed balance deltas.
-  outputAmount    BigInt?
-  status          TxStatus  @default(PENDING)
-  error           String?
-  slot            BigInt?
-  attempts        Int       @default(0)
-  createdAt       DateTime  @default(now()) @map("created_at")
-  confirmedAt     DateTime?
+  outputAmount BigInt?
+  status       TxStatus  @default(PENDING)
+  error        String?
+  slot         BigInt?
+  attempts     Int       @default(0)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  confirmedAt  DateTime?
 
   @@index([userId, createdAt])
   @@index([marketId, createdAt])
@@ -709,6 +714,7 @@ enum NotificationType {
   WINNINGS_AVAILABLE
   CLAIM_CONFIRMED
   STREAK_REMINDER
+  ADMIN_ALERT
 }
 
 model Notification {
@@ -877,9 +883,41 @@ model TelegramOutbox {
 }
 
 model RateLimitBucket {
-  key       String   @id
-  count     Int
-  resetAt   DateTime
+  key     String   @id
+  count   Int
+  resetAt DateTime
 
   @@map("rate_limit_buckets")
+}
+
+// ───────────────────────────── Launch safety ─────────────────────────────
+
+enum OverrideStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+/// A platform admin wants to settle a high-value market against the computed outcome: a second admin must approve.
+model OverrideRequest {
+  id            String         @id @default(cuid())
+  challengeId   String
+  challenge     Challenge      @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  outcome       Outcome
+  /// The outcome the evidence gave when the request was made.
+  computed      Outcome
+  reason        String
+  requestedById String
+  requestedBy   User           @relation("OverrideRequester", fields: [requestedById], references: [id])
+  status        OverrideStatus @default(PENDING)
+  decidedById   String?
+  decidedBy     User?          @relation("OverrideDecider", fields: [decidedById], references: [id])
+  decisionNote  String?
+  createdAt     DateTime       @default(now())
+  decidedAt     DateTime?
+
+  @@index([status])
+  @@index([challengeId])
+  @@map("override_requests")
 }

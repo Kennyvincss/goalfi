@@ -2,7 +2,7 @@ import "server-only";
 import { Api } from "grammy";
 import { prisma } from "@goalfi/db";
 import { chainConfigFromEnv, loadAuthorityKeypair, makeConnection } from "@goalfi/chain/server";
-import { resolveAppUrl } from "@goalfi/services";
+import { alertConfigFromEnv, DEFAULT_OVERRIDE_APPROVAL_USDC, emergencyState, resolveAppUrl } from "@goalfi/services";
 import { services } from "./services";
 import { secretProblem, telegramConfigProblems, telegramOnVercel } from "./telegram";
 
@@ -195,7 +195,23 @@ export async function systemStatus(): Promise<Check[]> {
     checks.push(cluster === "mainnet-beta"
       ? { area: "Launch: network", status: "warn", detail: "Mainnet: real money", fix: "Make sure every blocking item in docs/MAINNET_READINESS.md is done, the market-authority key is in a hardware-backed signer, and limits are set for real money." }
       : { area: "Launch: network", status: "info", detail: "Devnet with test tokens (no real money)", fix: "Mainnet needs the legal, key-management and security work listed in docs/MAINNET_READINESS.md." });
+
+    const alerts = alertConfigFromEnv(env);
+    checks.push(alerts.email
+      ? { area: "Launch: email alerts", status: "ok", detail: `Problems are emailed to ${alerts.email.to.join(", ")} (from ${alerts.email.from})` }
+      : { area: "Launch: email alerts", status: "warn", detail: "Alerts only appear in GoalFi notifications (and Telegram, if you linked it)", fix: "Create a free account at resend.com, make an API key, and add RESEND_API_KEY and GOALFI_ALERT_EMAIL (your email) in Vercel, then Redeploy. See the deployment guide, step 11." });
+    checks.push({ area: "Launch: uptime monitor", status: "info", detail: `${app.url}/api/health answers 503 when the scheduler stops or the database is down`, fix: `Add a free monitor (UptimeRobot or Better Stack) for ${app.url}/api/health so you get an email when it fails. See the deployment guide, step 11.` });
+    const threshold = services().overrideApprovalUsdc;
+    const admins = await prisma.user.count({ where: { role: "PLATFORM_ADMIN", deletedAt: null } }).catch(() => 0);
+    checks.push(threshold === null
+      ? { area: "Launch: second admin", status: "warn", detail: "GOALFI_OVERRIDE_APPROVAL_USDC is off: one admin can override any result alone", fix: "Delete GOALFI_OVERRIDE_APPROVAL_USDC in Vercel (default: overrides of markets with 100+ USDC need a second admin), then Redeploy." }
+      : admins < 2
+        ? { area: "Launch: second admin", status: "warn", detail: `Overrides of markets holding ${threshold ?? DEFAULT_OVERRIDE_APPROVAL_USDC}+ USDC need a second platform admin, and you have ${admins}`, fix: "Make a trusted person a platform admin (deployment guide, step 8). Until then such overrides wait in Admin and can't be approved." }
+        : { area: "Launch: second admin", status: "ok", detail: `${admins} platform admins; overrides of markets holding ${threshold ?? DEFAULT_OVERRIDE_APPROVAL_USDC}+ USDC need two of them` });
   }
+
+  const stop = await emergencyState(services()).catch(() => null);
+  if (stop) checks.unshift({ area: "Emergency stop", status: "error", detail: `ON since ${stop.at} (by @${stop.byUsername}): ${stop.reason}`, fix: "Turn it off in the Emergency stop card above once the problem is fixed." });
 
   return checks;
 }

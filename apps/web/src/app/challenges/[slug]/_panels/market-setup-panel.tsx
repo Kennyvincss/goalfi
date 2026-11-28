@@ -25,6 +25,8 @@ interface Props {
   canManage: boolean;
   isCreator: boolean;
   linkedWallet: string | null;
+  /** Set while the emergency stop is on: funding and retries are paused. */
+  pausedReason?: string | null;
 }
 
 /** Shown while a challenge's market is being created or waiting for initial liquidity. */
@@ -76,7 +78,8 @@ export function MarketSetupPanel(p: Props) {
       <div className="space-y-3 rounded-lg border p-5">
         <h2 className="font-semibold">Creating the on-chain market</h2>
         {p.lastError ? <p className="text-sm text-no">Last attempt failed: {p.lastError}</p> : <p className="text-sm text-muted-foreground">Waiting for Solana confirmation…</p>}
-        {p.canManage && <Button onClick={() => run(`/api/challenges/${p.challengeId}/retry-market`)} disabled={busy}>{busy ? "Retrying…" : "Retry market creation"}</Button>}
+        {p.pausedReason && <p className="text-sm text-no" role="alert">Paused for an emergency: {p.pausedReason}</p>}
+        {p.canManage && !p.pausedReason && <Button onClick={() => run(`/api/challenges/${p.challengeId}/retry-market`)} disabled={busy}>{busy ? "Retrying…" : "Retry market creation"}</Button>}
         {error && <p className="text-sm text-no">{error}</p>}
       </div>
     );
@@ -92,7 +95,9 @@ export function MarketSetupPanel(p: Props) {
         <div className="mb-1 flex justify-between text-sm tabular"><span>{funded.toLocaleString()} / {target.toLocaleString()} {p.collateralSymbol}</span><span>{Math.round((funded / target) * 100)}%</span></div>
         <Progress value={target ? funded / target : 0} tone="yes" />
       </div>
-      {p.isCreator ? (
+      {p.pausedReason ? (
+        <p className="rounded-md bg-no-soft px-3 py-2 text-sm text-no" role="alert"><b>Paused for an emergency.</b> {p.pausedReason} Funding opens again when GoalFi resumes.</p>
+      ) : p.isCreator ? (
         <div className="space-y-3">
           <WalletButton style={{ height: 40, borderRadius: 8, fontSize: 14 }} />
           {wallet.connected && !walletMatches && <p className="text-sm text-warning">Connect the wallet linked to your account ({p.linkedWallet ?? "none: link one in Settings"}).</p>}

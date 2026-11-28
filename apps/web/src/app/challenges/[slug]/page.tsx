@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Activity, CalendarDays, ExternalLink, Scale, ShieldCheck, Users } from "lucide-react";
 import { prisma } from "@goalfi/db";
 import { appMetric, metricProviders, metricSourceLabel, usesAppMetric, displayStatus, easyToGameReason, evaluateSuccessRule, formatUsd, progressFraction, PROVIDER_INFO, reviewDeadline, SuccessRuleSchema, type AccountProviderId } from "@goalfi/core";
-import { readyAccounts, challengeAccess, participantPositions, listEvidence, measuredBy, providerSlug, resolutionReport } from "@goalfi/services";
+import { readyAccounts, challengeAccess, participantPositions, listEvidence, measuredBy, providerSlug, resolutionReport, emergencyState } from "@goalfi/services";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -90,6 +90,8 @@ export default async function ChallengePage({ params }: { params: Promise<{ slug
   const ended = now >= c.endDate;
   const showResolution = access.isAdmin && ended && ["ACTIVE", "IN_REVIEW", "UPCOMING"].includes(c.status);
   const report = showResolution && actor ? await resolutionReport(ctx, actor, c.id) : null;
+  const emergency = m ? await emergencyState(ctx) : null;
+  const pendingOverride = report ? await prisma.overrideRequest.findFirst({ where: { challengeId: c.id, status: "PENDING" }, include: { requestedBy: { select: { username: true } } } }) : null;
   // "Watch or proof" daily goals: uploads state the day's amount, which must reach the daily target.
   const unit = "unit" in rule ? rule.unit : hybrid && metric ? metric.unit : null;
   const myReplaceable = user ? evidence.filter((e) => e.userId === user.id && !e.superseded && (e.status === "PENDING" || e.status === "REJECTED")) : [];
@@ -177,9 +179,14 @@ export default async function ChallengePage({ params }: { params: Promise<{ slug
             authority={m.authority} programId={m.programId} collateralMint={m.collateralMint} collateralSymbol={gw.collateralSymbol}
             fundedMicro={m.fundedAmount.toString()} targetMicro={m.liquidityTargetUsdc.toString()}
             canManage={access.isAdmin} isCreator={access.isCreator} linkedWallet={user?.walletAddress ?? null}
+            pausedReason={emergency?.reason ?? null}
           />
         )}
-        {report && <ResolutionPanel challengeId={c.id} autoSettle={c.autoSettle} report={report} hasMarket={!!m && !["CREATING", "FAILED"].includes(m.status)} isPlatformAdmin={user?.role === "PLATFORM_ADMIN"} />}
+        {report && (
+          <ResolutionPanel challengeId={c.id} autoSettle={c.autoSettle} report={report} hasMarket={!!m && !["CREATING", "FAILED"].includes(m.status)} isPlatformAdmin={user?.role === "PLATFORM_ADMIN"}
+            pausedReason={emergency?.reason ?? null}
+            pendingOverride={pendingOverride ? { outcome: pendingOverride.outcome, reason: pendingOverride.reason, by: pendingOverride.requestedBy.username } : null} />
+        )}
         {c.status === "UPCOMING" && c.startDate > now && access.isAdmin && <StartNowPanel challengeId={c.id} startsAt={c.startDate.toISOString()} />}
         {["UPCOMING", "ACTIVE"].includes(c.status) && (
           <Card>

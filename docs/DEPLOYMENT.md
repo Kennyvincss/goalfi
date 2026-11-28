@@ -294,6 +294,35 @@ dispute window, then resolves the market with the computed outcome.
 
 ---
 
+## 11. Alerts, monitoring and the emergency stop (recommended before launch)
+
+**Email alerts.** GoalFi alerts platform admins when automatic settlement fails, a market can't be created,
+a settlement is stuck, an override needs approval, or the market key is low on SOL. Alerts always appear in
+GoalFi's notifications (and in Telegram, if you linked it). To also get them by email:
+
+1. Create a free account at [resend.com](https://resend.com) with the email address you want alerts at.
+2. In Resend → **API Keys**, create a key.
+3. In Vercel → Settings → Environment Variables add `RESEND_API_KEY` (the key) and `GOALFI_ALERT_EMAIL`
+   (your email; several are allowed, separated by commas). Redeploy.
+
+Until you verify your own domain in Resend, emails come from `onboarding@resend.dev` and Resend only delivers them
+to the address of your Resend account. After verifying a domain, set `GOALFI_ALERT_FROM`, e.g. `GoalFi <alerts@yourdomain.com>`.
+
+**Uptime monitor.** If the scheduler stops, nothing inside GoalFi can tell you, so use an outside monitor:
+
+1. Create a free account at [UptimeRobot](https://uptimerobot.com) or [Better Stack](https://betterstack.com).
+2. Add an HTTP monitor for `https://<your-site>/api/health`, checking every 5 minutes.
+
+It answers 200 when everything is fine and 503 when the database is down or the scheduler hasn't run for 10 minutes,
+so the monitor emails you.
+
+**Second admin.** Overriding a result against the evidence on a market holding 100 or more (in its currency) needs a
+second platform admin's approval. Make a trusted person an admin (step 8). Change the amount with
+`GOALFI_OVERRIDE_APPROVAL_USDC`, or set it to `off` to switch the rule off (not recommended).
+
+**Emergency stop.** Admin → **Emergency stop** pauses trading and funding on GoalFi's screens, market creation and
+settlement, and shows a banner on every page. Claims from settled markets keep working. Turn it off in the same place.
+
 ## Environment variable reference
 
 | Variable | Web | Bot | Example / notes |
@@ -323,6 +352,10 @@ dispute window, then resolves the market with the computed outcome.
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | optional | optional | GitHub OAuth app (step 10c; secret is **secret**) |
 | `GOALFI_CONTACT_EMAIL` | recommended | | contact address shown on /privacy and /terms (Google's sign-in review requires one) |
 | `TRUST_MIN_ACCOUNT_DAYS` | optional | optional | days before a new account can join challenges with a market and count as a community member (default `7`; set `0` while testing with brand-new accounts) |
+| `RESEND_API_KEY` | recommended | optional | sends admin alerts by email through Resend (step 11) |
+| `GOALFI_ALERT_EMAIL` | with `RESEND_API_KEY` | optional | where alert emails go (comma-separated) |
+| `GOALFI_ALERT_FROM` | optional | optional | sender for alert emails once your domain is verified in Resend (default `GoalFi alerts <onboarding@resend.dev>`) |
+| `GOALFI_OVERRIDE_APPROVAL_USDC` | optional | | overrides of markets holding at least this much need a second platform admin (default `100`; `off` disables) |
 | `GOALFI_ENABLE_MAINNET` | | | **leave unset**. See below |
 
 ---

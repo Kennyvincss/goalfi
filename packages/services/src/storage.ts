@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile, stat } from "node:fs/promises";
+import { mkdir, readFile, writeFile, stat, rm } from "node:fs/promises";
 import path from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
@@ -13,6 +13,8 @@ export interface StoredObject {
 export interface EvidenceStorage {
   put(bytes: Uint8Array, mimeType: string, challengeId: string): Promise<StoredObject>;
   get(key: string): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
+  /** Delete an object (used when a user deletes their account). Missing objects are fine. */
+  remove?(key: string): Promise<void>;
 }
 
 export const ALLOWED_MIME: Record<string, string> = {
@@ -57,6 +59,9 @@ export class LocalEvidenceStorage implements EvidenceStorage {
       return null;
     }
   }
+  async remove(key: string) {
+    await rm(this.resolve(key), { force: true });
+  }
 }
 
 export class SupabaseEvidenceStorage implements EvidenceStorage {
@@ -76,6 +81,10 @@ export class SupabaseEvidenceStorage implements EvidenceStorage {
     const { data, error } = await this.client.storage.from(this.bucket).download(key);
     if (error || !data) return null;
     return { bytes: new Uint8Array(await data.arrayBuffer()), mimeType: data.type || "application/octet-stream" };
+  }
+  async remove(key: string) {
+    const { error } = await this.client.storage.from(this.bucket).remove([key]);
+    if (error) throw new Error(`storage delete failed: ${error.message}`);
   }
 }
 

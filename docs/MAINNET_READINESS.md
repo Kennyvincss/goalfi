@@ -32,8 +32,8 @@ GoalFi resolves every market with its own **market-authority key**, so users tru
 | Hosts and verifiers can't trade on the markets they run or verify | ✅ | Blocked on GoalFi's trade screen; a buy by any of them recorded by GoalFi is flagged publicly and penalized. |
 | Unlinked second wallets can still bet against their own challenge or trade as a host | 🟡 | Can't be blocked on an open chain; limited by liquidity caps. Consider smaller caps on mainnet. |
 | Public record of hosts and participants | ✅ | Profiles show track record, fair-play flags and badges. |
-| Written resolution policy for edge cases (cancelled challenges, outages, disputed data) | ❌ | Publish it before launch. |
-| Independent review of disputed or high-value resolutions | ❌ | e.g. a second admin must approve overrides above a threshold. |
+| Written resolution policy for edge cases (cancelled challenges, outages, disputed data) | ✅ | Published at `/rules` ("How results are decided"), linked from the footer and terms. Have a lawyer review it with the terms. |
+| Independent review of disputed or high-value resolutions | ✅ | Overrides of markets holding 100+ need a second platform admin (`GOALFI_OVERRIDE_APPROVAL_USDC`); auto-settlement waits while one is pending. You need at least two admins. |
 
 ## 3. Keys and smart contracts
 
@@ -53,7 +53,8 @@ GoalFi resolves every market with its own **market-authority key**, so users tru
 |---|---|---|
 | Opening-liquidity caps by reputation, smaller for easy-to-game metrics | ✅ | 100 / 200 / 500 (25% for easy-to-game). Revisit the numbers for real money. |
 | Per-trade cap on GoalFi's trade screen | ✅ | Grows with established participants. |
-| Platform-wide exposure cap and kill switch | ❌ | A setting that pauses new markets and trading through GoalFi in an emergency. |
+| Emergency stop (kill switch) | ✅ | Admin → Emergency stop pauses trading/funding on GoalFi's screens, new markets and settlement, with a site-wide banner. The on-chain program stays open. |
+| Platform-wide exposure cap | ❌ | A limit on the total money in all open markets. |
 | Platform admins exempt from the liquidity cap | 🟡 | Fine on devnet; consider removing on mainnet. |
 
 ## 5. Security and operations
@@ -63,7 +64,7 @@ GoalFi resolves every market with its own **market-authority key**, so users tru
 | Independent security review / penetration test of the web app and API | ❌ | Focus on auth, the cron and webhook endpoints, uploads, and resolution. |
 | Secrets rotation plan (session, cron, webhook, account-token keys) | ❌ | Rotating `ACCOUNT_TOKEN_KEY` disconnects everyone; document the procedure. |
 | Paid, reliable Solana RPC provider with monitoring | ❌ | The public RPC is rate-limited. |
-| Error monitoring and alerts (failed resolutions, scheduler stopped, low authority SOL) | 🟡 | System status shows these; nothing pages anyone yet. |
+| Error monitoring and alerts (failed resolutions, scheduler stopped, low authority SOL) | ✅ | Admin alerts in-app, Telegram and email (Resend); `/api/health` for an outside uptime monitor (DEPLOYMENT.md step 11). Consider paging (phone) for mainnet. |
 | Database backups and a tested restore | ❌ | Check your Neon plan's point-in-time restore. |
 | Rate limits on sign-up, trading submissions and uploads | ✅ | Postgres-backed rate limits. |
 | Audit log of admin and money-related actions | ✅ | Append-only audit log. |
@@ -74,7 +75,7 @@ GoalFi resolves every market with its own **market-authority key**, so users tru
 |---|---|---|
 | Own domain | ❌ | Needed for Google verification and trust. |
 | Google sign-in verification (removes the "unverified app" warning and 100-user cap) | ❌ | Needs the domain, privacy policy, demo video. |
-| Account deletion and data export on request | 🟡 | Policy says "contact us"; a self-serve button is better. |
+| Account deletion and data export on request | ✅ | Settings → Your data: download a JSON copy, or delete (personal data erased; records others depend on kept anonymously). Have a lawyer confirm this matches your obligations (e.g. GDPR). |
 | Support channel and response time | ❌ | Set `GOALFI_CONTACT_EMAIL` and decide who answers. |
 | New-account rule back on (`TRUST_MIN_ACCOUNT_DAYS` not 0) | ❌ until you remove the testing override | System status warns while it's 0. |
 
@@ -83,7 +84,7 @@ GoalFi resolves every market with its own **market-authority key**, so users tru
 1. Legal opinion (section 1). If real-money markets aren't allowed where you operate, consider launching
    challenges with **points instead of money**, or markets only where permitted.
 2. Domain, Google verification, support contact, `TRUST_MIN_ACCOUNT_DAYS` back to default.
-3. Key management (KMS/HSM signer), kill switch, exposure cap, monitoring and alerts.
+3. Key management (KMS/HSM signer), exposure cap, and paging alerts.
 4. Security review and pm-AMM audit confirmation.
 5. Small, invite-only mainnet beta with low caps; widen gradually.
 

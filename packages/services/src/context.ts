@@ -12,6 +12,11 @@ export interface ServiceContext {
   now: () => Date;
   /** Minimum account age (days) to join challenges with a market and to count as a community member. Default 7. */
   trustMinAccountDays?: number;
+  /**
+   * Overrides of markets holding at least this much (USDC) need a second platform admin's approval.
+   * Default 100; null turns the rule off.
+   */
+  overrideApprovalUsdc?: number | null;
 }
 
 export interface Actor {
@@ -27,4 +32,9 @@ export function trustDays(ctx: ServiceContext): number {
 
 export function link(ctx: ServiceContext, path: string): string {
   return new URL(path, ctx.appUrl).toString();
+}
+
+export const DEFAULT_OVERRIDE_APPROVAL_USDC = 100;
+export function overrideApprovalUsdc(ctx: ServiceContext): number | null {
+  return ctx.overrideApprovalUsdc === undefined ? DEFAULT_OVERRIDE_APPROVAL_USDC : ctx.overrideApprovalUsdc;
 }
