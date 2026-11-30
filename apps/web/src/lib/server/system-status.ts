@@ -201,6 +201,8 @@ export async function systemStatus(): Promise<Check[]> {
       ? { area: "Launch: email alerts", status: "ok", detail: `Problems are emailed to ${alerts.email.to.join(", ")} (from ${alerts.email.from})` }
       : { area: "Launch: email alerts", status: "warn", detail: "Alerts only appear in GoalFi notifications (and Telegram, if you linked it)", fix: "Create a free account at resend.com, make an API key, and add RESEND_API_KEY and GOALFI_ALERT_EMAIL (your email) in Vercel, then Redeploy. See the deployment guide, step 11." });
     checks.push({ area: "Launch: uptime monitor", status: "info", detail: `${app.url}/api/health answers 503 when the scheduler stops or the database is down`, fix: `Add a free monitor (UptimeRobot or Better Stack) for ${app.url}/api/health so you get an email when it fails. See the deployment guide, step 11.` });
+    const devices = await prisma.pushSubscription.count().catch(() => 0);
+    checks.push({ area: "Phone & desktop alerts", status: "ok", detail: `${env.VAPID_PUBLIC_KEY?.trim() ? "Using VAPID keys from Vercel" : "Keys created automatically and kept in the database"}; ${devices} device${devices === 1 ? "" : "s"} signed up. People turn them on in Notifications.` });
     const threshold = services().overrideApprovalUsdc;
     const admins = await prisma.user.count({ where: { role: "PLATFORM_ADMIN", deletedAt: null } }).catch(() => 0);
     checks.push(threshold === null

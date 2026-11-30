@@ -69,6 +69,7 @@ model User {
   categoriesCreated  Category[]
   overridesRequested OverrideRequest[]        @relation("OverrideRequester")
   overridesDecided   OverrideRequest[]        @relation("OverrideDecider")
+  pushSubscriptions  PushSubscription[]
 
   @@map("users")
 }
@@ -728,11 +729,14 @@ model Notification {
   dedupKey       String?
   readAt         DateTime?        @map("read_status")
   telegramSentAt DateTime?
+  /// When browser push delivery was handled (sent, or skipped because the user turned it off).
+  pushSentAt     DateTime?
   createdAt      DateTime         @default(now()) @map("created_at")
 
   @@unique([userId, dedupKey])
   @@index([userId, readAt])
   @@index([telegramSentAt])
+  @@index([pushSentAt, createdAt])
   @@map("notifications")
 }
 
@@ -920,4 +924,20 @@ model OverrideRequest {
   @@index([status])
   @@index([challengeId])
   @@map("override_requests")
+}
+
+/// A browser or phone that asked for push notifications (Web Push).
+model PushSubscription {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }

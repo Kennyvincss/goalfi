@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { accountsTick, alertConfigFromEnv, alertsTick, chainTick, lifecycleTick, weeklyIdeasTick } from "@goalfi/services";
+import { accountsTick, alertConfigFromEnv, alertsTick, chainTick, lifecycleTick, pushTick, weeklyIdeasTick } from "@goalfi/services";
 import { HttpError } from "@/lib/server/auth";
 import { json, route } from "@/lib/server/api";
 import { services } from "@/lib/server/services";
@@ -36,5 +36,7 @@ export const GET = route(async (req) => {
     telegram: telegramOnVercel() ? await step(() => telegramTick()) : "disabled (TELEGRAM_RUN_ON_VERCEL not set)",
     // Last, so it sees this run's failures.
     alerts: await step(() => alertsTick(ctx, alertConfigFromEnv())),
+    // Push everything created above (and since the last run) to phones and browsers.
+    push: await step(() => pushTick(ctx)),
   });
 });

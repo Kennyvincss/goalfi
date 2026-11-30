@@ -96,6 +96,7 @@ export async function deleteAccount(ctx: ServiceContext, actor: Actor, raw: unkn
     await tx.activityEvent.deleteMany({ where: { userId: user.id } });
     await tx.notification.deleteMany({ where: { userId: user.id } });
     await tx.notificationPreference.deleteMany({ where: { userId: user.id } });
+    await tx.pushSubscription.deleteMany({ where: { userId: user.id } });
     await tx.communityMember.deleteMany({ where: { userId: user.id } });
     await tx.user.update({
       where: { id: user.id },

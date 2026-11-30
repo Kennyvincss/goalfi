@@ -20,17 +20,19 @@
     "@goalfi/db": "workspace:*",
     "@solana/web3.js": "1.99.0",
     "@supabase/supabase-js": "2.119.2",
+    "web-push": "3.6.7",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "22.20.5",
-    "dotenv": "17.4.2",
-    "typescript": "5.9.3",
-    "vitest": "3.2.7",
     "@anchor-lang/core": "1.2.2",
     "@pm-amm/sdk": "0.2.0",
     "@solana/spl-token": "0.4.15",
+    "@types/node": "22.20.5",
+    "@types/web-push": "3.6.4",
     "bs58": "6.0.0",
-    "tsx": "4.23.15"
+    "dotenv": "17.4.2",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
   }
 }

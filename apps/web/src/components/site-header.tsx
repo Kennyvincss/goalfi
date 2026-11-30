@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "./logo";
 import { NavLinks, MobileNav } from "./nav-client";
 import { UserMenu } from "./user-menu";
+import { NotificationBell } from "./notifications/notification-bell";
 
 export async function SiteHeader() {
   const user = await getCurrentUser();
@@ -18,6 +19,7 @@ export async function SiteHeader() {
               <Button asChild size="sm" className="hidden sm:inline-flex">
                 <Link href="/challenges/new">Create challenge</Link>
               </Button>
+              <NotificationBell />
               <UserMenu username={user.username} displayName={user.displayName} isAdmin={user.role === "PLATFORM_ADMIN"} />
             </>
           ) : (

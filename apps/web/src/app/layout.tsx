@@ -8,6 +8,8 @@ import { WalletProviders } from "@/components/wallet-providers";
 export const metadata: Metadata = {
   title: { default: "GoalFi: Turn Your Goals Into Markets", template: "%s · GoalFi" },
   description: "Set goals, challenge your community, prove your progress and predict the outcomes. Powered by Predict pm-AMM on Solana.",
+  icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "GoalFi", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#4f46e5" };

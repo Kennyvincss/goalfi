@@ -320,6 +320,14 @@ so the monitor emails you.
 second platform admin's approval. Make a trusted person an admin (step 8). Change the amount with
 `GOALFI_OVERRIDE_APPROVAL_USDC`, or set it to `off` to switch the rule off (not recommended).
 
+**Notifications on the website.** Signed-in users see a bell with their unread count; it checks every 20 seconds
+and pings (pop-up and sound) when something new arrives. Under **Notifications → Alerts** each person can turn on
+phone and desktop alerts, which arrive even when GoalFi isn't open (browser push). This needs no setup: GoalFi creates
+its push keys the first time they're needed. On iPhone, people first add GoalFi to their Home Screen (Safari → Share →
+Add to Home Screen). Push is sent by the scheduler, so alerts arrive within about a minute. Optional: set your own
+`VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (from `npx web-push generate-vapid-keys`); changing keys later means people
+turn alerts on again.
+
 **Emergency stop.** Admin → **Emergency stop** pauses trading and funding on GoalFi's screens, market creation and
 settlement, and shows a banner on every page. Claims from settled markets keep working. Turn it off in the same place.
 
@@ -356,6 +364,7 @@ settlement, and shows a banner on every page. Claims from settled markets keep w
 | `GOALFI_ALERT_EMAIL` | with `RESEND_API_KEY` | optional | where alert emails go (comma-separated) |
 | `GOALFI_ALERT_FROM` | optional | optional | sender for alert emails once your domain is verified in Resend (default `GoalFi alerts <onboarding@resend.dev>`) |
 | `GOALFI_OVERRIDE_APPROVAL_USDC` | optional | | overrides of markets holding at least this much need a second platform admin (default `100`; `off` disables) |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | optional | optional | browser push keys; generated automatically and stored in the database when not set |
 | `GOALFI_ENABLE_MAINNET` | | | **leave unset**. See below |
 
 ---
