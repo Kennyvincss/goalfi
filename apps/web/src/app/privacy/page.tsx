@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="28 November 2026">
+    <LegalPage title="Privacy policy" updated="30 November 2026">
       <p>
         GoalFi lets people set real-life goals as challenges, verify progress, and trade on the outcome in prediction markets. This page explains,
         in plain language, what GoalFi collects, why, who can see it, and how to remove it. Questions: {contactLine()}.
@@ -17,6 +17,7 @@ export default function Privacy() {
         <li><b>Your account:</b> username, email address and a securely hashed password. Your reputation score and the challenges you create, join, verify or dispute.</li>
         <li><b>Evidence you upload</b> to human-verified challenges (photos, videos, links, descriptions), with a fingerprint (hash) of each file so it can’t be swapped later.</li>
         <li><b>Optional links:</b> a Solana wallet address (only to trade) and your Telegram account (for notifications and groups).</li>
+        <li><b>Phone and desktop alerts</b>, if you turn them on: the push address your browser gives us for that device. Your browser’s push service (for example Google’s or Apple’s) delivers the message text. Turn them off any time in Notifications.</li>
         <li><b>Connected accounts</b> (optional, only if you connect them):
           <ul>
             <li><b>Google Health</b> (Fitbit, Pixel Watch), read-only: daily totals for steps, distance, running distance, floors, heart-zone minutes, workouts, and the time your main sleep ended. Only data recorded by your device is used; manually entered data is ignored.</li>
@@ -33,7 +34,7 @@ export default function Privacy() {
         <li>To run challenges: count your progress, approve it as evidence, and decide the outcome when a challenge ends.</li>
         <li>To suggest challenges based on your own recent activity, shown only to you.</li>
         <li>To prevent cheating and manipulation (for example, flagging participants who bet against their own challenge).</li>
-        <li>To send the notifications you’ve enabled, on the site and through Telegram.</li>
+        <li>To send the notifications you’ve enabled: on the site, as phone or desktop alerts, and through Telegram.</li>
       </ul>
       <p>GoalFi does <b>not</b> sell your data, show ads, or use your data to train AI models.</p>
 

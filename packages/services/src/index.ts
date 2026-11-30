@@ -33,3 +33,4 @@ export * from "./alerts";
 export * from "./safety";
 export * from "./overrides";
 export * from "./account-data";
+export * from "./web-notifications";

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, LayoutDashboard, LogOut, Settings, ShieldCheck, Trophy, User } from "lucide-react";
+import { Bell, ChevronDown, LayoutDashboard, LogOut, Settings, ShieldCheck, Trophy, User } from "lucide-react";
 
 export function UserMenu({ username, displayName, isAdmin }: { username: string; displayName: string | null; isAdmin: boolean }) {
   const [open, setOpen] = useState(false);
@@ -37,6 +37,7 @@ export function UserMenu({ username, displayName, isAdmin }: { username: string;
           <Link href="/dashboard" className={item}><LayoutDashboard className="size-4" />Dashboard</Link>
           <Link href={`/profile/${username}`} className={item}><User className="size-4" />Profile</Link>
           <Link href="/leaderboard" className={item}><Trophy className="size-4" />Leaderboard</Link>
+          <Link href="/notifications" className={item}><Bell className="size-4" />Notifications</Link>
           <Link href="/settings" className={item}><Settings className="size-4" />Settings</Link>
           {isAdmin && <Link href="/admin" className={item}><ShieldCheck className="size-4" />Admin</Link>}
           <div className="my-1 border-t" />

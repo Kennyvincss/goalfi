@@ -2,7 +2,7 @@ import "dotenv/config";
 import http from "node:http";
 import { webhookCallback } from "grammy";
 import { prisma } from "@goalfi/db";
-import { accountsConfigFromEnv, accountsTick, alertConfigFromEnv, alertsTick, weeklyIdeasTick, chainTick, lifecycleTick, resolveAppUrl, storageFromEnv, type ServiceContext } from "@goalfi/services";
+import { accountsConfigFromEnv, accountsTick, alertConfigFromEnv, alertsTick, pushTick, weeklyIdeasTick, chainTick, lifecycleTick, resolveAppUrl, storageFromEnv, type ServiceContext } from "@goalfi/services";
 import { createChainGateway } from "@goalfi/services/chain-gateway";
 import { ALLOWED_UPDATES, BOT_COMMANDS, createBot, deliverNotifications, deliverOutbox } from "./lib";
 
@@ -42,6 +42,7 @@ async function main() {
   loop("chain", 60_000, () => chainTick(svc));
   loop("alerts", 5 * 60_000, () => alertsTick(svc, alertConfigFromEnv(process.env)));
   loop("notify", 10_000, () => deliverNotifications(bot.api, svc));
+  loop("push", 15_000, () => pushTick(svc));
   loop("outbox", 10_000, () => deliverOutbox(bot.api, svc));
 
   const allowed_updates = ALLOWED_UPDATES;
