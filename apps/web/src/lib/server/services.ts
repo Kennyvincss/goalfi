@@ -27,8 +27,18 @@ export function services(): ServiceContext {
     now: () => new Date(),
     // Days before an account can join challenges with a market / count as a community member (default 7).
     trustMinAccountDays: process.env.TRUST_MIN_ACCOUNT_DAYS?.trim() ? Math.max(0, Number(process.env.TRUST_MIN_ACCOUNT_DAYS)) : undefined,
+    // Overrides of markets holding this much USDC or more need a second platform admin (default 100; "off" disables).
+    overrideApprovalUsdc: overrideThreshold(process.env.GOALFI_OVERRIDE_APPROVAL_USDC),
   };
   return ctx;
+}
+
+function overrideThreshold(raw: string | undefined): number | null | undefined {
+  const v = raw?.trim().toLowerCase();
+  if (!v) return undefined;
+  if (v === "off") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
 export function actorOf(u: SessionUser): Actor {

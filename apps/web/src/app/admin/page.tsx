@@ -4,6 +4,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Stat } from "@/components/stat";
 import { getCurrentUser } from "@/lib/server/auth";
 import { systemStatus, type CheckStatus } from "@/lib/server/system-status";
+import { emergencyState, pendingOverrides } from "@goalfi/services";
+import { services } from "@/lib/server/services";
+import { formatUsd } from "@goalfi/core";
+import Link from "next/link";
+import { EmergencyControl, OverrideDecision } from "@/components/admin/admin-actions";
 
 const ICON: Record<CheckStatus, string> = { ok: "✅", warn: "⚠️", error: "❌", info: "ℹ️" };
 
@@ -13,7 +18,8 @@ export const dynamic = "force-dynamic";
 export default async function Admin() {
   const user = await getCurrentUser();
   if (user?.role !== "PLATFORM_ADMIN") notFound(); // don't reveal the route exists
-  const [checks, users, communities, challenges, markets, pendingTx, openReports, logs] = await Promise.all([
+  const [emergency, overrides, checks, users, communities, challenges, markets, pendingTx, openReports, logs] = await Promise.all([
+    emergencyState(services()), pendingOverrides(services()),
     systemStatus(),
     prisma.user.count(), prisma.community.count(), prisma.challenge.count(), prisma.market.count(),
     prisma.transaction.count({ where: { status: "PENDING" } }), prisma.report.count({ where: { status: "OPEN" } }),
@@ -26,6 +32,35 @@ export default async function Admin() {
         <Stat label="Users" value={users} /><Stat label="Communities" value={communities} /><Stat label="Challenges" value={challenges} />
         <Stat label="Markets" value={markets} /><Stat label="Pending txs" value={pendingTx} /><Stat label="Open reports" value={openReports} />
       </div>
+      <Card id="emergency" className={emergency ? "border-no" : undefined}>
+        <CardHeader><CardTitle>Emergency stop</CardTitle></CardHeader>
+        <CardContent><EmergencyControl paused={!!emergency} reason={emergency?.reason ?? null} since={emergency?.at ?? null} by={emergency?.byUsername ?? null} /></CardContent>
+      </Card>
+      <Card id="overrides">
+        <CardHeader>
+          <CardTitle>Overrides waiting for approval</CardTitle>
+          <p className="text-sm text-muted-foreground">Settling a market against the evidence needs a second platform admin when the market holds a lot of money.</p>
+        </CardHeader>
+        <CardContent>
+          {overrides.length === 0 ? <p className="text-sm text-muted-foreground">None right now.</p> : (
+            <ul className="divide-y">
+              {overrides.map((o) => {
+                const held = o.challenge.market ? (o.challenge.market.fundedAmount > o.challenge.market.liquidity ? o.challenge.market.fundedAmount : o.challenge.market.liquidity) : 0n;
+                return (
+                  <li key={o.id} className="space-y-2 py-3 text-sm">
+                    <div>
+                      <Link className="font-medium text-primary" href={`/challenges/${o.challenge.slug}`}>{o.challenge.title}</Link>
+                      <span className="text-muted-foreground"> · market {formatUsd(held)}</span>
+                    </div>
+                    <div>@{o.requestedBy.username} wants <b>{o.outcome}</b> (the evidence gives {o.computed}): “{o.reason}”</div>
+                    <OverrideDecision id={o.id} own={o.requestedById === user.id} />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>System status</CardTitle>

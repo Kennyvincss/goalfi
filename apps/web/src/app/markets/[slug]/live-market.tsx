@@ -18,6 +18,8 @@ export interface MarketCfg {
   signedIn: boolean;
   /** Outcome recorded by GoalFi when it resolved the market (source of truth for display). */
   winningOutcome: "YES" | "NO" | null;
+  /** Set while the emergency stop is on: no trading on GoalFi's screen. */
+  pausedReason: string | null;
   /** Set when the viewer hosts the challenge (creator or co-admin): they may not buy at all, only sell. */
   buyBlockedReason: string | null;
   /** Set when the viewer takes part in the challenge: they may only buy YES here. */

@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export default function Privacy() {
   return (
-    <LegalPage title="Privacy policy" updated="23 November 2026">
+    <LegalPage title="Privacy policy" updated="28 November 2026">
       <p>
         GoalFi lets people set real-life goals as challenges, verify progress, and trade on the outcome in prediction markets. This page explains,
         in plain language, what GoalFi collects, why, who can see it, and how to remove it. Questions: {contactLine()}.
@@ -57,7 +57,7 @@ export default function Privacy() {
       <ul>
         <li><b>Disconnect any connected account</b> in <Link href="/settings#accounts">Settings → Connected accounts</Link>. GoalFi revokes its access with that service and deletes the stored activity data straight away.</li>
         <li>Progress already counted in a challenge stays as part of that challenge’s record, so results and disputes remain checkable.</li>
-        <li>To delete your whole account, contact {contactLine()}. Records needed for finished markets and the audit log may be kept as required to settle disputes and prevent fraud; public blockchain records can’t be deleted by anyone.</li>
+        <li><b>Download your data or delete your account</b> in <Link href="/settings#data">Settings → Your data</Link>. Deleting erases your name, email, password, linked wallet and Telegram, connected accounts and synced activity, uploaded files, the text of your submissions and your notifications. Trades, reputation history, verification decisions and the audit log are kept without your name, because other people’s results depend on them. Public blockchain records can’t be deleted by anyone. You can also contact {contactLine()}.</li>
       </ul>
 
       <h2>Security</h2>

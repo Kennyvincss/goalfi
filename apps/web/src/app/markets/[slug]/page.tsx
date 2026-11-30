@@ -4,7 +4,7 @@ import { ExternalLink } from "lucide-react";
 import { prisma } from "@goalfi/db";
 import { PM_AMM_DEPLOYMENTS } from "@goalfi/chain";
 import { formatUsd } from "@goalfi/core";
-import { challengeAccess, challengeMarketLimits, tradeRestrictions } from "@goalfi/services";
+import { challengeAccess, challengeMarketLimits, emergencyState, tradeRestrictions } from "@goalfi/services";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CategoryIcon } from "@/components/category-icon";
@@ -67,6 +67,7 @@ export default async function MarketPage({ params }: { params: Promise<{ slug: s
   const limits = await challengeMarketLimits(services(), c.id);
   const restrict = user ? await tradeRestrictions(services(), user.id, c.id) : { buy: null, no: null };
   const cfg: MarketCfg = {
+    pausedReason: (await emergencyState(services()))?.reason ?? null,
     buyBlockedReason: restrict.buy,
     noBlockedReason: restrict.no,
     maxTradeMicro: (BigInt(limits.maxTradeUsdc) * 1_000_000n).toString(),

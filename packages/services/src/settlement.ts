@@ -3,6 +3,7 @@ import { link, type ServiceContext } from "./context";
 import { notify } from "./notifications";
 import { executeResolution, systemResolutionReport } from "./resolution";
 import { audit } from "./audit";
+import { emergencyState } from "./safety";
 
 export const REVIEW_DEADLINE_DECISION = "REVIEW_DEADLINE";
 const HOUR = 3_600_000;
@@ -77,11 +78,13 @@ export async function reviewDeadlineReminders(ctx: ServiceContext): Promise<numb
 export async function autoSettleTick(ctx: ServiceContext) {
   const now = ctx.now();
   const candidates = await ctx.db.challenge.findMany({
-    where: { autoSettle: true, status: { in: ["IN_REVIEW", "ACTIVE"] }, endDate: { lt: now } },
+    // A pending override means an admin thinks the computed result is wrong: wait for the second admin.
+    where: { autoSettle: true, status: { in: ["IN_REVIEW", "ACTIVE"] }, endDate: { lt: now }, overrideRequests: { none: { status: "PENDING" } } },
     select: { id: true, title: true },
     take: 20,
   });
-  const out = { settled: 0, waiting: 0, failed: 0 };
+  const out = { settled: 0, waiting: 0, failed: 0, paused: false };
+  if (await emergencyState(ctx)) return { ...out, paused: true, waiting: candidates.length };
   for (const c of candidates) {
     const report = await systemResolutionReport(ctx, c.id);
     if (!report.ok) {

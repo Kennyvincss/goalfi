@@ -1,13 +1,16 @@
 import { award, usesAppMetric, evaluateResolution, resolutionAwards, SuccessRuleSchema, verifierAwards, type ResolutionReport } from "@goalfi/core";
 import { z } from "zod";
 import { requireView } from "./authz";
-import { link, type Actor, type ServiceContext } from "./context";
+import { link, overrideApprovalUsdc, type Actor, type ServiceContext } from "./context";
 import { conflict, forbidden, invalid, notFound, ServiceError } from "./errors";
 import { announceToCommunity, notify } from "./notifications";
 import { applyAwards } from "./reputation";
 import { audit } from "./audit";
 import { scanSelfBets } from "./integrity";
 import { SYNC_GRACE_HOURS } from "./accounts/service";
+import { assertNotPaused } from "./safety";
+import { alertConfigFromEnv, sendAdminAlert, type AlertConfig } from "./alerts";
+import type { Challenge } from "@goalfi/db";
 
 /** Gather DB state for the core resolution gate (actor-independent). */
 async function gatherResolutionInput(ctx: ServiceContext, challengeId: string) {
@@ -59,7 +62,9 @@ const ResolveSchema = z.object({
  * The admin confirms the final outcome → resolve on-chain (if there's a market) → finalize.
  * Order of operations guarantees nothing is marked resolved before the chain confirms.
  */
-export async function resolveChallenge(ctx: ServiceContext, actor: Actor, challengeId: string, raw: unknown) {
+export async function resolveChallenge(
+  ctx: ServiceContext, actor: Actor, challengeId: string, raw: unknown, alerts: AlertConfig = alertConfigFromEnv(),
+): Promise<Challenge & { pendingOverrideId?: string }> {
   const parsed = ResolveSchema.safeParse(raw);
   if (!parsed.success) throw invalid("Validation failed", z.flattenError(parsed.error).fieldErrors);
   const a = await requireView(ctx.db, challengeId, actor);
@@ -67,9 +72,23 @@ export async function resolveChallenge(ctx: ServiceContext, actor: Actor, challe
   const report = await resolutionReport(ctx, actor, challengeId);
   if (!report.ok) throw new ServiceError(409, "Resolution is blocked", report.blockers);
   const { outcome, overrideReason } = parsed.data;
+  if (await ctx.db.overrideRequest.count({ where: { challengeId, status: "PENDING" } }))
+    throw conflict("An override of this result is waiting for a second platform admin. Approve or cancel it in Admin first.");
   if (outcome !== report.proposedOutcome) {
     if (actor.role !== "PLATFORM_ADMIN" || !overrideReason)
       throw conflict(`The verified evidence gives ${report.proposedOutcome} (${report.evaluation.explanation}). Only a platform admin can override, with a reason.`);
+    if (await overrideNeedsSecondAdmin(ctx, challengeId)) {
+      const req = await ctx.db.overrideRequest.create({
+        data: { challengeId, outcome, computed: report.proposedOutcome, reason: overrideReason, requestedById: actor.id },
+      });
+      await audit(ctx.db, actor.id, "challenge.override_requested", "Challenge", challengeId, { requestId: req.id, outcome, computed: report.proposedOutcome, reason: overrideReason });
+      const c = await ctx.db.challenge.findUniqueOrThrow({ where: { id: challengeId } });
+      await sendAdminAlert(ctx, alerts, {
+        key: `OVERRIDE_REQUESTED:${req.id}`, subject: "override needs your approval", except: actor.id, path: "/admin#overrides",
+        message: `@${actor.username} wants to settle “${c.title}” as ${outcome}, against the evidence (${report.proposedOutcome}). Reason: ${overrideReason}. A second admin must approve or reject it.`,
+      });
+      return { ...c, pendingOverrideId: req.id };
+    }
   }
   return executeResolution(ctx, challengeId, outcome, actor.id, { computed: report.proposedOutcome, overrideReason: overrideReason ?? null });
 }
@@ -88,6 +107,7 @@ export async function executeResolution(
 ) {
   const c = await ctx.db.challenge.findUnique({ where: { id: challengeId }, include: { market: true } });
   if (!c) throw notFound("Challenge not found");
+  await assertNotPaused(ctx, "Settling challenges");
   const m = c.market && !["CREATING", "FAILED"].includes(c.market.status) ? c.market : null;
   if (c.market && !m) await ctx.db.market.update({ where: { id: c.market.id }, data: { status: "FAILED", lastError: "Never created on-chain; resolved off-chain" } });
 
@@ -125,6 +145,19 @@ export async function executeResolution(
     }
   }
   return finalizeResolution(ctx, c.id, outcome, resolverId);
+}
+
+/**
+ * Whether overriding this challenge's computed result needs a second platform admin: its market holds
+ * at least the approval threshold (initial funding or current pool value, whichever is larger).
+ */
+export async function overrideNeedsSecondAdmin(ctx: ServiceContext, challengeId: string): Promise<boolean> {
+  const usdc = overrideApprovalUsdc(ctx);
+  if (usdc === null) return false;
+  const m = await ctx.db.market.findUnique({ where: { challengeId }, select: { status: true, fundedAmount: true, liquidity: true } });
+  if (!m || ["CREATING", "FAILED"].includes(m.status)) return false;
+  const held = m.fundedAmount > m.liquidity ? m.fundedAmount : m.liquidity;
+  return held >= BigInt(Math.round(usdc * 1_000_000));
 }
 
 /** The resolution gate evaluated by the system (for auto-settlement), not for a particular user. */

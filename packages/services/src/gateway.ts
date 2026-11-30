@@ -45,4 +45,6 @@ export interface MarketGateway {
   /** YES / NO shares a wallet currently holds on a market (micro-units). */
   readHoldings(p: { owner: string; market: string }): Promise<{ yes: bigint; no: bigint }>;
   explorerTxUrl(signature: string): string;
+  /** SOL balance of the market key (lamports), for low-balance alerts. Optional. */
+  authorityLamports?(): Promise<number>;
 }

@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/server/auth";
 import { AccountConnect, ACCOUNT_NOTICES } from "@/components/accounts/account-connect";
 import { accountRows } from "@/lib/server/account-rows";
 import Link from "next/link";
+import { DataControls } from "@/components/account/data-controls";
 
 export const metadata = { title: "Settings" };
 export const dynamic = "force-dynamic";
@@ -56,6 +57,13 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <p className="text-sm">Connected{user.telegramUsername ? <> as <b>@{user.telegramUsername}</b></> : null}.</p>
           ) : <TelegramLink />}
         </CardContent>
+      </Card>
+      <Card id="data">
+        <CardHeader>
+          <CardTitle>Your data</CardTitle>
+          <CardDescription>Download a copy of everything GoalFi stores about you, or delete your account. See the <Link className="text-primary" href="/privacy">privacy policy</Link>.</CardDescription>
+        </CardHeader>
+        <CardContent><DataControls username={user.username} /></CardContent>
       </Card>
     </div>
   );
