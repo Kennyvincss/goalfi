@@ -26,7 +26,6 @@ const KIND_LABEL: Record<string, string> = {
   BUY_YES: "Bought YES", BUY_NO: "Bought NO", SELL_YES: "Sold YES", SELL_NO: "Sold NO",
   CLAIM_WINNINGS: "Claimed", REDEEM_PAIR: "Redeemed pairs", DEPOSIT_LIQUIDITY: "Added liquidity",
 };
-const short = (a: string | null | undefined) => (a ? `${a.slice(0, 4)}…${a.slice(-4)}` : "—");
 const fmtDate = (d: Date) => d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
@@ -61,7 +60,7 @@ export default async function MarketPage({ params }: { params: Promise<{ slug: s
             <p className="text-muted-foreground">
               {m.cluster !== DB_CLUSTER
                 ? `It was a test market on Solana ${m.cluster === "DEVNET" ? "devnet, with test tokens that have no value" : "mainnet"}. GoalFi now runs on ${DB_CLUSTER === "MAINNET" ? "mainnet" : "devnet"}, so it can’t be traded or claimed here.`
-                : m.lastError ?? "It never went live."}
+                : user?.role === "PLATFORM_ADMIN" && m.lastError ? m.lastError : "It never went live, so the challenge is settled from its evidence."}
             </p>
             <Link className="text-primary" href={`/challenges/${c.slug}`}>Go to the challenge →</Link>
           </CardContent>
@@ -75,7 +74,7 @@ export default async function MarketPage({ params }: { params: Promise<{ slug: s
     prisma.transaction.findMany({
       where: { marketId: m.id, status: "CONFIRMED", kind: { in: ["BUY_YES", "BUY_NO", "SELL_YES", "SELL_NO", "CLAIM_WINNINGS", "REDEEM_PAIR", "DEPOSIT_LIQUIDITY"] } },
       orderBy: { confirmedAt: "desc" }, take: 20,
-      select: { kind: true, amount: true, outputAmount: true, confirmedAt: true, signature: true, user: { select: { walletAddress: true } } },
+      select: { kind: true, amount: true, outputAmount: true, confirmedAt: true, signature: true },
     }),
     user ? prisma.position.findMany({ where: { userId: user.id, marketId: m.id } }) : Promise.resolve([]),
   ]);
@@ -159,7 +158,7 @@ export default async function MarketPage({ params }: { params: Promise<{ slug: s
               {activity.length === 0 ? <p className="text-sm text-muted-foreground">No trades yet.</p> : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm tabular">
-                    <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2 pr-3">Activity</th><th className="pr-3">Amount</th><th className="pr-3">Wallet</th><th>When</th></tr></thead>
+                    <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2 pr-3">Activity</th><th className="pr-3">Amount</th><th>When</th></tr></thead>
                     <tbody className="divide-y">
                       {activity.map((t) => {
                         const buy = t.kind.startsWith("BUY"), sell = t.kind.startsWith("SELL");
@@ -168,7 +167,6 @@ export default async function MarketPage({ params }: { params: Promise<{ slug: s
                           <tr key={t.signature}>
                             <td className={`py-2 pr-3 ${t.kind.endsWith("YES") ? "text-yes" : t.kind.endsWith("NO") ? "text-no" : ""}`}>{KIND_LABEL[t.kind] ?? t.kind}</td>
                             <td className="pr-3 whitespace-nowrap">{amt}</td>
-                            <td className="pr-3 font-mono text-xs">{short(t.user?.walletAddress)}</td>
                             <td className="whitespace-nowrap"><a className="hover:text-primary" href={explorer(`tx/${t.signature}`)} target="_blank" rel="noreferrer">{t.confirmedAt ? fmtDate(t.confirmedAt) : "—"}</a></td>
                           </tr>
                         );
@@ -181,14 +179,16 @@ export default async function MarketPage({ params }: { params: Promise<{ slug: s
           </Card>
 
           <Card>
-            <CardHeader><CardTitle>Market information</CardTitle></CardHeader>
+            <CardHeader><CardTitle>About this market</CardTitle></CardHeader>
             <CardContent className="grid gap-2 text-sm sm:grid-cols-[180px_1fr]">
-              <span className="text-muted-foreground">Engine</span><span>Predict pm-AMM (Paradigm uniform AMM), 2% swap fee</span>
-              <span className="text-muted-foreground">Market account</span><a className="flex items-center gap-1 break-all font-mono text-xs text-primary" href={explorer(`account/${m.marketAddress}`)} target="_blank" rel="noreferrer">{m.marketAddress}<ExternalLink className="size-3 shrink-0" /></a>
-              <span className="text-muted-foreground">Resolution authority</span><span className="break-all font-mono text-xs">{m.authority}</span>
-              <span className="text-muted-foreground">Collateral</span><span>{symbol} <span className="font-mono text-xs text-muted-foreground">{short(m.collateralMint)}</span></span>
+              <span className="text-muted-foreground">Currency</span><span>{symbol}</span>
+              <span className="text-muted-foreground">Trading fee</span><span>2% per trade</span>
               <span className="text-muted-foreground">Opening YES price</span><span>{m.initialPriceBps === 0 ? 50 : m.initialPriceBps / 100}%</span>
-              {m.resolutionSignature && <><span className="text-muted-foreground">Resolution tx</span><a className="font-mono text-xs text-primary" href={explorer(`tx/${m.resolutionSignature}`)} target="_blank" rel="noreferrer">{short(m.resolutionSignature)}</a></>}
+              <span className="text-muted-foreground">On Solana</span>
+              <span className="flex flex-wrap gap-x-4 gap-y-1">
+                <a className="flex items-center gap-1 text-primary" href={explorer(`account/${m.marketAddress}`)} target="_blank" rel="noreferrer">View the market <ExternalLink className="size-3" /></a>
+                {m.resolutionSignature && <a className="flex items-center gap-1 text-primary" href={explorer(`tx/${m.resolutionSignature}`)} target="_blank" rel="noreferrer">View the settlement <ExternalLink className="size-3" /></a>}
+              </span>
             </CardContent>
           </Card>
         </div>

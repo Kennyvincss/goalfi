@@ -8,7 +8,8 @@ export const metadata: Metadata = {
   title: { default: "GoalFi: Turn Your Goals Into Markets", template: "%s · GoalFi" },
   description: "Set goals, challenge your community, prove your progress and predict the outcomes. Powered by Predict pm-AMM on Solana.",
   metadataBase: new URL(resolveAppUrl(process.env).url),
-  icons: { icon: [{ url: "/favicon.ico", sizes: "any" }, { url: "/icon-192.png", type: "image/png" }], apple: "/apple-touch-icon.png" },
+  // Tab and home-screen icons come from app/favicon.ico, app/icon.png and app/apple-icon.png; Next links them
+  // with a content hash, so browsers pick up a new logo instead of a cached old one.
   openGraph: { siteName: "GoalFi", type: "website" },
   twitter: { card: "summary_large_image" },
   appleWebApp: { capable: true, title: "GoalFi", statusBarStyle: "default" },
