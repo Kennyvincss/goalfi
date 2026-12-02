@@ -4,6 +4,7 @@ import { requireView } from "./authz";
 import { link, overrideApprovalUsdc, type Actor, type ServiceContext } from "./context";
 import { conflict, forbidden, invalid, notFound, ServiceError } from "./errors";
 import { announceToCommunity, notify } from "./notifications";
+import { resolvedPost } from "./telegram-posts";
 import { applyAwards } from "./reputation";
 import { audit } from "./audit";
 import { scanSelfBets } from "./integrity";
@@ -211,8 +212,7 @@ export async function finalizeResolution(ctx: ServiceContext, challengeId: strin
     });
   }
   await announceToCommunity(ctx.db, c.communityId, {
-    text: `🏁 Challenge resolved: ${c.title}\nResult: ${outcome === "YES" ? "✅ goal achieved" : "❌ goal not achieved"}\n${report.explanation}`,
-    buttons: [{ text: "See results", url }],
+    ...resolvedPost(c, outcome, report.explanation, url, !!c.market && c.market.status !== "FAILED"),
     dedupKey: `ANNOUNCE_RESOLVED:${c.id}`,
   });
   return ctx.db.challenge.findUniqueOrThrow({ where: { id: challengeId } });

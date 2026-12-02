@@ -1,6 +1,6 @@
 import "server-only";
 import { webhookCallback, type Bot } from "grammy";
-import { ALLOWED_UPDATES, BOT_COMMANDS, createBot, deliverNotifications, deliverOutbox } from "@goalfi/bot";
+import { ALLOWED_UPDATES, configureBotProfile, createBot, deliverNotifications, deliverOutbox } from "@goalfi/bot";
 import { resolveAppUrl } from "@goalfi/services";
 import { services } from "./services";
 
@@ -69,7 +69,7 @@ export async function telegramTick() {
   let webhook: "ok" | "registered" = "ok";
   if (info.url !== cfg.url || rejected) {
     await api.setWebhook(cfg.url, { secret_token: cfg.secret, allowed_updates: [...ALLOWED_UPDATES] });
-    await api.setMyCommands(BOT_COMMANDS);
+    await configureBotProfile(api);
     webhook = "registered";
   }
   return { ok: true, webhook, pendingUpdates: info.pending_update_count, notifications, outbox };

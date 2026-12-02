@@ -1,6 +1,7 @@
 import { timeTransition, type ChallengeStatus } from "@goalfi/core";
 import { link, type ServiceContext } from "./context";
 import { announceToCommunity, notify } from "./notifications";
+import { endedPost } from "./telegram-posts";
 import { reconcileResolutions } from "./resolution";
 import { applyReviewDeadlines, autoSettleTick, reviewDeadlineReminders } from "./settlement";
 import { reconcilePendingTransactions, snapshotMarket } from "./transactions";
@@ -25,7 +26,7 @@ export async function lifecycleTick(ctx: ServiceContext) {
         type: "MARKET_UPDATE", message: `“${c.title}” has ended. Finish reviewing submissions so it can be resolved.`,
         link: link(ctx, `/challenges/${c.slug}/review`), dedupKey: `ENDED:${c.id}`,
       });
-      await announceToCommunity(ctx.db, c.communityId, { text: `⏱ “${c.title}” has ended. Trading is closed; verification is underway.`, dedupKey: `ANNOUNCE_ENDED:${c.id}` });
+      await announceToCommunity(ctx.db, c.communityId, { ...endedPost(c, link(ctx, `/challenges/${c.slug}`)), dedupKey: `ANNOUNCE_ENDED:${c.id}` });
     }
   }
 

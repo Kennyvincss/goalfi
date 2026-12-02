@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { assertNotPaused } from "./safety";
+import { newChallengePost } from "./telegram-posts";
 import {
   accountOldEnough,
   appMetric,
@@ -241,8 +242,7 @@ export async function afterPublish(ctx: ServiceContext, challengeId: string) {
     const members = await ctx.db.communityMember.findMany({ where: { communityId: c.communityId, userId: { not: c.creatorId } }, select: { userId: true } });
     await notify(ctx.db, members.map((m) => m.userId), { type: "CHALLENGE_NEW", message: `New challenge: ${c.title}`, link: url, dedupKey: `CHALLENGE_NEW:${c.id}` });
     await announceToCommunity(ctx.db, c.communityId, {
-      text: `🎯 New challenge: ${c.title}\n\n${c.successCriteria}\n\nRuns ${c.startDate.toUTCString().slice(0, 16)} → ${c.endDate.toUTCString().slice(0, 16)}${c.market ? "\n📈 Prediction market live on GoalFi" : ""}`,
-      buttons: [{ text: "View & join", url }],
+      ...newChallengePost(c, { url, marketUrl: c.market ? link(ctx, `/markets/${c.slug}`) : null, yesPrice: c.market ? c.market.initialPriceBps / 10_000 : null, now: ctx.now() }),
       dedupKey: `ANNOUNCE_NEW:${c.id}`,
     });
   }

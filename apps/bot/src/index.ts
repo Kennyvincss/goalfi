@@ -4,7 +4,7 @@ import { webhookCallback } from "grammy";
 import { prisma } from "@goalfi/db";
 import { accountsConfigFromEnv, accountsTick, alertConfigFromEnv, alertsTick, pushTick, weeklyIdeasTick, chainTick, lifecycleTick, resolveAppUrl, storageFromEnv, type ServiceContext } from "@goalfi/services";
 import { createChainGateway } from "@goalfi/services/chain-gateway";
-import { ALLOWED_UPDATES, BOT_COMMANDS, createBot, deliverNotifications, deliverOutbox } from "./lib";
+import { ALLOWED_UPDATES, configureBotProfile, createBot, deliverNotifications, deliverOutbox } from "./lib";
 
 /**
  * GoalFi persistent process: Telegram bot + background workers (scheduler, tx reconciler,
@@ -24,7 +24,7 @@ async function main() {
     appUrl: resolveAppUrl(process.env).url, now: () => new Date(),
   };
   const bot = createBot(token, svc, { apiRoot: process.env.TELEGRAM_API_ROOT || undefined });
-  await bot.api.setMyCommands(BOT_COMMANDS);
+  await configureBotProfile(bot.api);
 
   // Workers. Each tick is idempotent, so overlapping deploys or the web cron are safe.
   const loop = (name: string, ms: number, fn: () => Promise<unknown>) => {

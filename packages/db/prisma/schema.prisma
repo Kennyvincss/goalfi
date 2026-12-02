@@ -876,6 +876,8 @@ model TelegramOutbox {
   text      String
   /// Optional inline keyboard: [{ text, url }]
   buttons   Json?
+  /// true: `text` is Telegram HTML (already escaped); false: plain text, escaped when sent.
+  html      Boolean   @default(false)
   dedupKey  String    @unique
   attempts  Int       @default(0)
   lastError String?

@@ -136,14 +136,20 @@ describe("Telegram bot", () => {
     // 2 = the verifier's review request + the runner's "evidence approved" from the previous test.
     expect(await deliverNotifications(bot.api, svc)).toBe(2);
     const sent = calls.find((c) => c.method === "sendMessage" && c.payload.chat_id === 222)!;
-    expect(sent.payload.text).toBe("New evidence &lt;b&gt;");
+    expect(sent.payload.text).toBe("<b>📥 Review needed</b>\n\nNew evidence &lt;b&gt;");
+    const { formatNotification } = await import("../dispatch");
+    expect(formatNotification("WINNINGS_AVAILABLE", "💰 You hold winning YES shares")).toBe("<b>💰 Winnings to claim</b>\n\nYou hold winning YES shares");
     const kb = (sent.payload.reply_markup as { inline_keyboard: { callback_data?: string }[][] }).inline_keyboard;
     expect(kb[0]![0]!.callback_data).toBe(`rv:a:${ev.id}`);
     // All three processed: sent / default-off (trade) / permanently undeliverable (blocked).
     expect(await prisma.notification.count({ where: { telegramSentAt: null } })).toBe(0);
 
-    await prisma.telegramOutbox.create({ data: { chatId: BigInt(GROUP.id), text: "🎯 New challenge", buttons: [{ text: "View", url: "https://goalfi.test/c" }], dedupKey: "a1" } });
-    expect(await deliverOutbox(bot.api, svc)).toBe(1);
+    await prisma.telegramOutbox.create({ data: { chatId: BigInt(GROUP.id), text: "🎯 New challenge <3", buttons: [{ text: "View", url: "https://goalfi.test/c" }], dedupKey: "a1" } });
+    await prisma.telegramOutbox.create({ data: { chatId: BigInt(GROUP.id), text: "<b>Result</b>", html: true, dedupKey: "a2" } });
+    calls.length = 0;
+    expect(await deliverOutbox(bot.api, svc)).toBe(2);
+    const texts = calls.filter((c) => c.method === "sendMessage").map((c) => c.payload.text);
+    expect(texts).toEqual(["🎯 New challenge &lt;3", "<b>Result</b>"]); // plain text escaped, HTML posts sent as-is
     expect((await prisma.telegramOutbox.findUniqueOrThrow({ where: { dedupKey: "a1" } })).sentAt).not.toBeNull();
     expect(GrammyError).toBeDefined();
   });
@@ -159,5 +165,34 @@ describe("Telegram bot", () => {
     });
     expect(await prisma.community.count({ where: { telegramChatId: BigInt(GROUP.id) } })).toBe(0);
     expect(await prisma.community.count({ where: { name: "Morning Runners" } })).toBe(1);
+  });
+
+  it("menu buttons switch screens in place; /start shows the menu", async () => {
+    await bot.handleUpdate(msg("/start", { id: 333, type: "private" }, 333));
+    const start = [...calls].reverse().find((c) => c.method === "sendMessage")!;
+    expect(start.payload.text).toMatch(/Hey @runner/);
+    const buttons = (start.payload.reply_markup as { inline_keyboard: { text: string; callback_data?: string }[][] }).inline_keyboard.flat();
+    expect(buttons.map((x) => x.callback_data).filter(Boolean)).toEqual(expect.arrayContaining(["m:dash", "m:ch", "m:mk", "m:lb", "m:help"]));
+    const tap = (data: string, chat: { id: number; type: "private" | "supergroup"; title?: string }, from: number): Update => ({
+      update_id: uid++,
+      callback_query: { id: String(uid), chat_instance: "x", data, from: { id: from, is_bot: false, first_name: "R" }, message: { message_id: 9, date: 0, chat: chat as never } as never },
+    });
+    calls.length = 0;
+    await bot.handleUpdate(tap("m:ch", { id: 333, type: "private" }, 333));
+    const edit = calls.find((c) => c.method === "editMessageText")!;
+    expect(edit.payload.text).toMatch(/Your challenges/);
+    expect(edit.payload.text).toMatch(/Run 100 km/);
+    expect(calls.some((c) => c.method === "answerCallbackQuery")).toBe(true);
+    calls.length = 0;
+    await bot.handleUpdate(tap("m:lb", { id: 333, type: "private" }, 333));
+    expect(calls.find((c) => c.method === "editMessageText")!.payload.text).toMatch(/GoalFi leaderboard[\s\S]*🥇/);
+    calls.length = 0;
+    await bot.handleUpdate(tap("m:ch", GROUP, 333)); // the previous test disconnected this group
+    expect(calls.find((c) => c.method === "editMessageText")!.payload.text).toMatch(/isn’t connected yet/);
+    calls.length = 0;
+    await bot.handleUpdate(tap("m:dash", { id: 333, type: "private" }, 333));
+    expect(calls.find((c) => c.method === "editMessageText")!.payload.text).toMatch(/@runner[\s\S]*reputation[\s\S]*In progress/);
+    await bot.handleUpdate(msg("/help", { id: 333, type: "private" }, 333));
+    expect(lastReply()).toMatch(/How GoalFi works/);
   });
 });

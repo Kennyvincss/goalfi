@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Actor, ServiceContext } from "./context";
 import { conflict, forbidden, invalid, isUniqueViolation, notFound, ServiceError } from "./errors";
 import { announceToCommunity } from "./notifications";
+import { newChallengePost } from "./telegram-posts";
 import { audit } from "./audit";
 
 const CreateSchema = z.object({
@@ -147,13 +148,15 @@ export async function announceActiveChallenges(ctx: ServiceContext, communityId:
     where: { communityId, status: { in: ["UPCOMING", "ACTIVE"] }, visibility: { not: "PRIVATE" } },
     orderBy: { endDate: "asc" },
     take: 10,
-    include: { market: { select: { id: true } } },
+    include: { market: { select: { id: true, initialPriceBps: true, snapshots: { orderBy: { takenAt: "desc" }, take: 1, select: { yesPrice: true } } } } },
   });
   for (const c of list) {
     const url = new URL(`/challenges/${c.slug}`, ctx.appUrl).toString();
     await announceToCommunity(ctx.db, communityId, {
-      text: `🎯 New challenge: ${c.title}\n\n${c.successCriteria}\n\nRuns ${c.startDate.toUTCString().slice(0, 16)} → ${c.endDate.toUTCString().slice(0, 16)}${c.market ? "\n📈 Prediction market live on GoalFi" : ""}`,
-      buttons: [{ text: "View & join", url }],
+      ...newChallengePost(c, {
+        url, marketUrl: c.market ? new URL(`/markets/${c.slug}`, ctx.appUrl).toString() : null,
+        yesPrice: c.market ? (c.market.snapshots[0]?.yesPrice ?? c.market.initialPriceBps / 10_000) : null, now: ctx.now(),
+      }),
       dedupKey: `ANNOUNCE_NEW:${c.id}`,
     });
   }
