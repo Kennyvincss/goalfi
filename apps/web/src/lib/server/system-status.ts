@@ -50,12 +50,18 @@ export async function systemStatus(): Promise<Check[]> {
   try {
     const cfg = chainConfigFromEnv(env);
     cfgOk = true;
-    const pub = env.NEXT_PUBLIC_GOALFI_CLUSTER ?? "devnet";
+    const pub = (env.NEXT_PUBLIC_GOALFI_CLUSTER ?? "devnet").replace(/["\s]/g, "");
     if (pub !== cfg.cluster)
       checks.push({ area: "Solana network", status: "error", detail: `GOALFI_CLUSTER is ${cfg.cluster} but NEXT_PUBLIC_GOALFI_CLUSTER is ${pub}`, fix: "Set both to devnet, then Redeploy." });
     else checks.push({ area: "Solana network", status: "ok", detail: `${cfg.cluster} via ${cfg.rpcUrl}` });
   } catch (e) {
-    checks.push({ area: "Solana network", status: "error", detail: (e as Error).message, fix: "Set GOALFI_CLUSTER=devnet and GOALFI_RPC_URL=https://api.devnet.solana.com, then Redeploy." });
+    const wantsMainnet = (env.GOALFI_CLUSTER ?? "").includes("mainnet");
+    checks.push({
+      area: "Solana network", status: "error", detail: (e as Error).message,
+      fix: wantsMainnet
+        ? "To run on mainnet, add GOALFI_ENABLE_MAINNET with the value I_UNDERSTAND_THE_RISKS (exactly, no quotes) for the Production environment in Vercel, and set GOALFI_RPC_URL to your mainnet RPC link. Then Redeploy. To stay on devnet instead, set GOALFI_CLUSTER=devnet."
+        : "Set GOALFI_CLUSTER=devnet and GOALFI_RPC_URL=https://api.devnet.solana.com, then Redeploy.",
+    });
   }
 
   // ── Market key ──

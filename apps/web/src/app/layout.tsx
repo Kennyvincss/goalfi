@@ -1,9 +1,7 @@
 import type { Metadata, Viewport } from "next";
+import { AppFrame } from "@/components/shell/app-frame";
 import { resolveAppUrl } from "@goalfi/services";
 import "./globals.css";
-import { SiteHeader } from "@/components/site-header";
-import { SiteFooter } from "@/components/site-footer";
-import { EmergencyBanner } from "@/components/emergency-banner";
 import { WalletProviders } from "@/components/wallet-providers";
 
 export const metadata: Metadata = {
@@ -23,10 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body className="min-h-dvh font-sans">
         <WalletProviders>
-          <EmergencyBanner />
-          <SiteHeader />
-          <main>{children}</main>
-          <SiteFooter />
+          <AppFrame>{children}</AppFrame>
         </WalletProviders>
       </body>
     </html>
