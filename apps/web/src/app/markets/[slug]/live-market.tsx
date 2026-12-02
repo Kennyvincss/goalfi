@@ -1,10 +1,11 @@
 "use client";
 
+import { NETWORK, IS_MAINNET } from "@/lib/network";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { PublicKey, type Transaction } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { fetchMarketView, mapAnchorError, PmAmmClient, preflightTransaction, readHoldings, type MarketKeys, type MarketView } from "@goalfi/chain/browser";
+import { solHelp, fetchMarketView, mapAnchorError, PmAmmClient, preflightTransaction, readHoldings, type MarketKeys, type MarketView } from "@goalfi/chain/browser";
 
 export interface MarketCfg {
   marketId: string;
@@ -108,9 +109,11 @@ export function friendlyError(e: unknown): string {
   const inner = (e as { error?: { message?: string } })?.error?.message;
   const msg = [(e as Error)?.message, inner].filter(Boolean).join(" ") || String(e);
   if (/User rejected|rejected the request|cancel/i.test(msg)) return "You cancelled the transaction in your wallet.";
-  if (/insufficient lamports|insufficient funds for fee|no record of a prior credit/i.test(msg)) return "Your wallet needs a little devnet SOL for network fees. Get some free at faucet.solana.com.";
+  if (/insufficient lamports|insufficient funds for fee|no record of a prior credit/i.test(msg)) return `Your wallet is short of SOL. ${solHelp(NETWORK)}`;
   if (/Unexpected error|simulation failed/i.test(msg))
-    return "Your wallet refused the transaction. Check that Phantom is on Devnet (Settings → Developer Settings → Testnet Mode → Solana Devnet) and that you have devnet SOL and enough test USDC.";
+    return IS_MAINNET
+      ? "Your wallet refused the transaction. Check that Phantom is on Solana mainnet (Testnet Mode off) and that you have a little SOL for fees and enough USDC."
+      : "Your wallet refused the transaction. Check that Phantom is on Devnet (Settings → Developer Settings → Testnet Mode → Solana Devnet) and that you have devnet SOL and enough test USDC.";
   return msg.length > 200 ? msg.slice(0, 200) + "…" : msg;
 }
 
@@ -135,6 +138,7 @@ export function useSendTx() {
       setStage("Checking your wallet…");
       const problem = await preflightTransaction(connection, wallet.publicKey!, tx, {
         symbol: cfg.symbol,
+        network: NETWORK,
         ...(spendMicro ? { spend: { mint: new PublicKey(cfg.collateralMint), amountMicro: spendMicro, symbol: cfg.symbol } } : {}),
       });
       if (problem) {

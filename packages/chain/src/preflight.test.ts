@@ -23,4 +23,11 @@ describe("explainFailure", () => {
 
 describe("explainFailure runtime errors", () => {
   it("explains InvalidAccountForFee", () => expect(explainFailure("InvalidAccountForFee")).toMatch(/can't pay network fees/));
+  it("speaks mainnet when on mainnet (no faucet, no test tokens)", () => {
+    const sol = explainFailure("AccountNotFound", [], "USDC", "mainnet-beta");
+    expect(sol).toMatch(/buy some/i);
+    expect(sol).not.toMatch(/devnet|faucet/i);
+    const tok = explainFailure({ InstructionError: [3, { Custom: 3012 }] }, ["Program log: AnchorError caused by account: user_collateral. Error Code: AccountNotInitialized. Error Number: 3012."], "USDC", "mainnet-beta");
+    expect(tok).not.toMatch(/test/i);
+  });
 });

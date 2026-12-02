@@ -1,5 +1,6 @@
 "use client";
 
+import { NETWORK } from "@/lib/network";
 import { useMemo, useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
@@ -54,6 +55,7 @@ export function MarketSetupPanel(p: Props) {
       });
       setStage("Checking your wallet…");
       const problem = await preflightTransaction(connection, wallet.publicKey, tx, {
+        network: NETWORK,
         spend: { mint: new PublicKey(p.collateralMint), amountMicro: BigInt(Math.round(amount * 1e6)), symbol: p.collateralSymbol },
       });
       if (problem) {

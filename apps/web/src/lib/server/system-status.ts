@@ -71,7 +71,7 @@ export async function systemStatus(): Promise<Check[]> {
           checks.push(
             sol >= 0.5
               ? { area: "Market key", status: "ok", detail: `${addr} has ${sol.toFixed(3)} SOL` }
-              : { area: "Market key", status: sol > 0.05 ? "warn" : "error", detail: `${addr} has only ${sol.toFixed(3)} SOL; creating markets costs SOL for account rent`, fix: `Get free devnet SOL for ${addr} at https://faucet.solana.com` },
+              : { area: "Market key", status: sol > 0.05 ? "warn" : "error", detail: `${addr} has only ${sol.toFixed(3)} SOL; creating markets costs SOL for account rent`, fix: (env.GOALFI_CLUSTER ?? "devnet").trim() === "mainnet-beta" ? `Send real SOL to ${addr} (0.5 SOL covers many markets).` : `Get free devnet SOL for ${addr} at https://faucet.solana.com` },
           );
         } catch (e) {
           checks.push({ area: "Market key", status: "warn", detail: `${addr}: couldn't read balance (${(e as Error).message})`, fix: "If this persists, the Solana RPC may be down or rate-limited." });
@@ -193,7 +193,7 @@ export async function systemStatus(): Promise<Check[]> {
       : { area: "Launch: support contact", status: "warn", detail: "GOALFI_CONTACT_EMAIL isn't set, so /privacy and /terms show no contact address", fix: "Add GOALFI_CONTACT_EMAIL in Vercel, then Redeploy." });
     const cluster = (env.GOALFI_CLUSTER ?? "devnet").trim();
     checks.push(cluster === "mainnet-beta"
-      ? { area: "Launch: network", status: "warn", detail: "Mainnet: real money", fix: "Make sure every blocking item in docs/MAINNET_READINESS.md is done, the market-authority key is in a hardware-backed signer, and limits are set for real money." }
+      ? { area: "Launch: network", status: "warn", detail: "Mainnet: real USDC. Trades and settlements move real money.", fix: "Keep the beta small and invite-only until you have legal advice for your users' countries (docs/MAINNET_READINESS.md). Keep the market key's SOL topped up, and use the Emergency stop if anything looks wrong." }
       : { area: "Launch: network", status: "info", detail: "Devnet with test tokens (no real money)", fix: "Mainnet needs the legal, key-management and security work listed in docs/MAINNET_READINESS.md." });
 
     const alerts = alertConfigFromEnv(env);

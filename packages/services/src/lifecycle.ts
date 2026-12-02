@@ -2,6 +2,7 @@ import { timeTransition, type ChallengeStatus } from "@goalfi/core";
 import { link, type ServiceContext } from "./context";
 import { announceToCommunity, notify } from "./notifications";
 import { endedPost } from "./telegram-posts";
+import { retireOtherNetworkMarkets } from "./network-switch";
 import { reconcileResolutions } from "./resolution";
 import { applyReviewDeadlines, autoSettleTick, reviewDeadlineReminders } from "./settlement";
 import { reconcilePendingTransactions, snapshotMarket } from "./transactions";
@@ -72,17 +73,19 @@ export async function lifecycleTick(ctx: ServiceContext) {
 /** Chain-facing maintenance: tx reconciler, stuck resolutions, price snapshots. */
 export async function chainTick(ctx: ServiceContext, opts: { snapshotEveryMins?: number } = {}) {
   // Auto-settlement runs even without chain access: challenges without a market settle off-chain.
+  // After a network switch, close the old network's markets before anything tries to use them.
+  const retired = await retireOtherNetworkMarkets(ctx).catch((e) => { console.error("[network switch]", e); return 0; });
   const autoSettle = await autoSettleTick(ctx);
   if (!ctx.gateway) return { reconciled: 0, resolutions: 0, snapshots: 0, autoSettle };
   const reconciled = await reconcilePendingTransactions(ctx);
   const resolutions = await reconcileResolutions(ctx);
   const every = (opts.snapshotEveryMins ?? 5) * 60_000;
-  const open = await ctx.db.market.findMany({ where: { status: "OPEN" }, select: { id: true, snapshots: { orderBy: { takenAt: "desc" }, take: 1, select: { takenAt: true } } } });
+  const open = await ctx.db.market.findMany({ where: { status: "OPEN", cluster: ctx.gateway.cluster }, select: { id: true, snapshots: { orderBy: { takenAt: "desc" }, take: 1, select: { takenAt: true } } } });
   let snapshots = 0;
   for (const m of open) {
     const last = m.snapshots[0]?.takenAt.getTime() ?? 0;
     if (ctx.now().getTime() - last < every) continue;
     if (await snapshotMarket(ctx, m.id).catch(() => null)) snapshots++;
   }
-  return { reconciled, resolutions, snapshots, autoSettle };
+  return { reconciled, resolutions, snapshots, autoSettle, retired };
 }

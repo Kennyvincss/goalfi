@@ -365,7 +365,7 @@ settlement, and shows a banner on every page. Claims from settled markets keep w
 | `GOALFI_ALERT_FROM` | optional | optional | sender for alert emails once your domain is verified in Resend (default `GoalFi alerts <onboarding@resend.dev>`) |
 | `GOALFI_OVERRIDE_APPROVAL_USDC` | optional | | overrides of markets holding at least this much need a second platform admin (default `100`; `off` disables) |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | optional | optional | browser push keys; generated automatically and stored in the database when not set |
-| `GOALFI_ENABLE_MAINNET` | | | **leave unset**. See below |
+| `GOALFI_ENABLE_MAINNET` | | | `I_UNDERSTAND_THE_RISKS` only when switching to mainnet. See “Mainnet” below |
 
 ---
 
@@ -385,11 +385,44 @@ settlement, and shows a banner on every page. Claims from settled markets keep w
 
 ---
 
-## Mainnet
+## Mainnet (real USDC)
 
-Leave it off. GoalFi refuses to start on mainnet unless `GOALFI_ENABLE_MAINNET=I_UNDERSTAND_THE_RISKS`,
-and real-money trading must wait for:
-- a security audit;
-- legal and regulatory review for prediction markets in your jurisdictions;
-- KMS/HSM custody for the authority key;
-- a successful run of the devnet end-to-end loop (`pnpm --filter @goalfi/chain devnet:e2e`).
+Mainnet means real money. Before switching, read `docs/MAINNET_READINESS.md`. Above all, get legal advice
+for the countries your users are in: real-money prediction markets are regulated or banned in many places.
+Start with a small, invite-only beta.
+
+**What happens to devnet challenges.** On its first run after the switch, the scheduler closes every unfinished
+devnet market. Their challenges carry on and are settled from evidence, but without the market. Challenges still
+waiting for their market to be funded are cancelled. Hosts are told, and admins get one summary alert. Finished
+devnet markets stay as history with a "closed test market" note. If you can, let devnet challenges finish first.
+
+**Switching, step by step:**
+
+1. **A new market wallet.** In Phantom, add a **new** account named e.g. "GoalFi mainnet". Never reuse the devnet
+   key. Send it about **0.5 SOL** (real SOL: each new market costs a little for account rent). Export its private
+   key (Phantom → the account → Settings → Show private key).
+2. **A mainnet RPC.** In Helius, copy your **mainnet** URL: `https://mainnet.helius-rpc.com/?api-key=YOUR-KEY`.
+   In Helius, limit the key to your site's domain, because browsers can see it.
+3. **Vercel → Settings → Environment Variables:** set these (and the same on Railway, if the bot runs there).
+
+   | Variable | Value |
+   |---|---|
+   | `GOALFI_CLUSTER` | `mainnet-beta` |
+   | `NEXT_PUBLIC_GOALFI_CLUSTER` | `mainnet-beta` |
+   | `GOALFI_RPC_URL` | your Helius mainnet URL |
+   | `NEXT_PUBLIC_GOALFI_RPC_URL` | your Helius mainnet URL |
+   | `GOALFI_MARKET_AUTHORITY_SECRET` | the new wallet's private key |
+   | `GOALFI_ENABLE_MAINNET` | `I_UNDERSTAND_THE_RISKS` |
+   | `TRUST_MIN_ACCOUNT_DAYS` | delete it (back to 7 days) |
+
+4. **Redeploy**, then open Admin → System status. You want "Solana network ✅ mainnet-beta", the market key's
+   SOL balance, and "Launch: network" saying real USDC.
+5. **Test with a small amount yourself first.** Create a challenge with a 5 USDC market, buy 1 USDC of YES from a
+   second account, and let it settle and claim. Each person needs a little real SOL (about 0.01) for fees and USDC
+   on Solana in Phantom, with Testnet Mode **off**.
+
+**Going back to devnet:** set the same variables back to their devnet values and remove `GOALFI_ENABLE_MAINNET`.
+Mainnet markets are then closed the same way.
+
+GoalFi refuses to start on mainnet without `GOALFI_ENABLE_MAINNET=I_UNDERSTAND_THE_RISKS`, so a typo can't
+switch networks by accident.

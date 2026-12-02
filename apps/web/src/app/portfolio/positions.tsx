@@ -1,5 +1,6 @@
 "use client";
 
+import { NETWORK } from "@/lib/network";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -79,7 +80,7 @@ export function Positions({ wallet, markets, programId, collateralMint, symbol, 
     try {
       const keys = { market: new PublicKey(m.address), authority: new PublicKey(m.authority), collateralMint: new PublicKey(collateralMint) };
       const tx = await buildClaimWinningsTx(client, { owner: w.publicKey, keys });
-      const problem = await preflightTransaction(connection, w.publicKey, tx, { symbol });
+      const problem = await preflightTransaction(connection, w.publicKey, tx, { symbol, network: NETWORK });
       if (problem) {
         setMsg({ ok: false, text: problem });
         return;

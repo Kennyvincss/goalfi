@@ -192,6 +192,7 @@ export async function createMarketOnchain(ctx: ServiceContext, marketId: string)
   if (!m) throw notFound("Market not found");
   if (m.status !== "CREATING") return m;
   await assertNotPaused(ctx, "Creating markets");
+  if (m.cluster !== gw.cluster) throw conflict(`This market was set up on another Solana network (${m.cluster.toLowerCase()}). Create the challenge again to get a market on ${gw.cluster.toLowerCase()}.`);
   try {
     const res = await gw.createBinaryMarket(
       { onchainId: BigInt(m.onchainId), endTs: m.endTs, name: onchainMarketName(m.challenge.marketQuestion ?? m.challenge.title), initialPriceBps: m.initialPriceBps },
