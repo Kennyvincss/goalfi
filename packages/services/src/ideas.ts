@@ -1,4 +1,5 @@
 import { APP_METRICS, CHALLENGE_TEMPLATES, metricProviders, suggestChallenges, type AppMetricId, type AppSuggestion } from "@goalfi/core";
+import { ideasPost } from "./telegram-posts";
 import type { AccountsConfig } from "./accounts/config";
 import type { Fetch } from "./accounts/http";
 import { telegramMemberCount } from "./accounts/telegram-count";
@@ -94,8 +95,7 @@ export async function weeklyIdeasTick(ctx: ServiceContext, cfg: AccountsConfig |
     const picks = weeklyPicks(ctx, { id: c.id, name: c.name, memberCount: c._count.members, telegramMembers }, metrics, week);
     await ctx.db.telegramOutbox.create({
       data: {
-        chatId: c.telegramChatId!, dedupKey, text: ideasText(c.name, picks),
-        buttons: [...picks.map((p, i) => ({ text: `▶ Create idea ${i + 1}`, url: p.url })), { text: "More ideas", url: link(ctx, "/ideas?tab=groups") }],
+        chatId: c.telegramChatId!, dedupKey, ...ideasPost(c.name, picks, link(ctx, "/ideas?tab=groups")),
       },
     });
     posted++;

@@ -238,7 +238,8 @@ describe("new features", () => {
     expect(await weeklyIdeasTick(ctx, cfg, f)).toBe(0); // once per week
     const post = await prisma.telegramOutbox.findFirstOrThrow({ where: { chatId: -100111n } });
     expect(post.dedupKey).toBe(`IDEAS:${on.id}:${isoWeek(clock.now)}`);
-    expect(post.text).toMatch(/^💡 Challenge ideas for Runners this week:/);
+    expect(post.text).toMatch(/^💡 <b>Challenge ideas for Runners<\/b>/);
+    expect(post.html).toBe(true);
     expect(post.text.split("\n").filter((l) => /^\d\. /.test(l))).toHaveLength(3);
     const buttons = post.buttons as { text: string; url: string }[];
     expect(buttons.filter((b) => b.url.includes("/challenges/new?"))).toHaveLength(3);

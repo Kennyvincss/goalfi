@@ -30,7 +30,7 @@ export async function notify(
 export async function announceToCommunity(
   db: Db,
   communityId: string | null,
-  msg: { text: string; buttons?: { text: string; url: string }[]; dedupKey: string },
+  msg: { text: string; buttons?: { text: string; url: string }[]; dedupKey: string; html?: boolean },
 ): Promise<boolean> {
   if (!communityId) return false;
   const c = await db.community.findUnique({ where: { id: communityId }, select: { telegramChatId: true } });
@@ -38,7 +38,7 @@ export async function announceToCommunity(
   await db.telegramOutbox.upsert({
     where: { dedupKey: msg.dedupKey },
     update: {},
-    create: { chatId: c.telegramChatId, text: msg.text, buttons: msg.buttons ?? undefined, dedupKey: msg.dedupKey },
+    create: { chatId: c.telegramChatId, text: msg.text, buttons: msg.buttons ?? undefined, dedupKey: msg.dedupKey, html: msg.html ?? false },
   });
   return true;
 }
