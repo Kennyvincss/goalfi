@@ -46,7 +46,7 @@ export function EvidenceForm({ challengeId, unit, needsDate, replaceable }: {
         return setMsg({ ok: false, text });
       }
       form.current?.reset();
-      setMsg({ ok: true, text: `Submitted and locked (hash ${String(data?.contentHash).slice(0, 12)}…). Verifiers have been notified.` });
+      setMsg({ ok: true, text: "Submitted and locked: it can’t be changed now. Verifiers have been notified." });
       router.refresh();
     } catch {
       setMsg({ ok: false, text: "The upload didn’t go through: check your internet connection and try again." });

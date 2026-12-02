@@ -53,7 +53,7 @@ export function TradePanel() {
         else if (q.runtimeError) {
           // Solana refused the test-run before the market program ran: diagnose the wallet account.
           const diag = await describeFeePayer(client.connection, owner, NETWORK).catch(() => "");
-          setQuote({ error: `${explainFailure(q.error ?? "", q.logs, cfg.symbol, NETWORK)} (${q.error}) ${diag}`.trim(), key: quoteKey, runtime: true });
+          setQuote({ error: `${explainFailure(q.error ?? "", q.logs, cfg.symbol, NETWORK)} ${diag}`.trim(), key: quoteKey, runtime: true });
         } else setQuote({ error: q.error ? friendlyError({ message: q.logs.join("\n") || q.error, logs: q.logs }) : "No output", key: quoteKey, runtime: false });
       } catch (e) {
         setQuote({ error: friendlyError(e), key: quoteKey, runtime: false });

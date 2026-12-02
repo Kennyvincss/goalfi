@@ -212,7 +212,7 @@ async function main() {
     await page.locator("#amt").fill("5");
     await page.getByText(/can't pay network fees/).first().waitFor({ timeout: 10000 });
     const diag = await page.getByText(/Quote failed/).first().innerText();
-    ok("runtime quote failure shows the wallet diagnosis", /InvalidAccountForFee/.test(diag) && /Wallet \w{4}…\w{4}/.test(diag), diag.slice(0, 160));
+    ok("runtime quote failure shows the wallet diagnosis in plain words (no raw error codes)", /can't pay network fees/.test(diag) && /Wallet \w{4}…\w{4}/.test(diag) && !/InvalidAccountForFee/.test(diag), diag.slice(0, 160));
     const fb = page.getByRole("button", { name: "Buy YES (estimated minimum)" });
     ok("protected fallback buy offered", await fb.isEnabled());
     await fb.click();

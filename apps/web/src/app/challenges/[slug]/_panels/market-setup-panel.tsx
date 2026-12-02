@@ -168,7 +168,9 @@ export function MarketSetupPanel(p: Props) {
     return (
       <div className="space-y-3 rounded-lg border p-5">
         <h2 className="font-semibold">Creating the on-chain market</h2>
-        {p.lastError ? <p className="text-sm text-no">Last attempt failed: {p.lastError}</p> : <p className="text-sm text-muted-foreground">Waiting for Solana confirmation…</p>}
+        {p.lastError
+          ? <p className="text-sm text-no">Setting up the market didn’t work.{p.canManage ? ` Details: ${p.lastError}` : " GoalFi will try again; nothing is needed from you."}</p>
+          : <p className="text-sm text-muted-foreground">Waiting for Solana confirmation…</p>}
         {p.pausedReason && <p className="text-sm text-no" role="alert">Paused for an emergency: {p.pausedReason}</p>}
         {p.canManage && !p.pausedReason && <Button onClick={() => run(`/api/challenges/${p.challengeId}/retry-market`)} disabled={busy}>{busy ? "Retrying…" : "Retry market creation"}</Button>}
         {error && <p className="text-sm text-no">{error}</p>}

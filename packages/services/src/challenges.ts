@@ -272,7 +272,8 @@ export async function prepareMarketCreation(ctx: ServiceContext, actor: Actor, c
   const prepared = await gw.prepareCreatorPaidMarket({
     onchainId: BigInt(m.onchainId), endTs: m.endTs, name: onchainMarketName(c.marketQuestion ?? c.title), initialPriceBps: m.initialPriceBps, payer: actor.walletAddress,
   }).catch((e: Error) => {
-    throw new ServiceError(502, `Couldn’t prepare the market: ${e.message.slice(0, 300)}`);
+    console.error("[market prepare]", e.message); // the technical detail stays in the server log
+    throw new ServiceError(502, "Couldn’t prepare the market: Solana didn’t accept it right now. Try again in a minute.");
   });
   return { alreadyCreated: false as const, marketAddress: address, transaction: prepared.transaction, costLamports: prepared.costLamports, lastValidBlockHeight: prepared.lastValidBlockHeight };
 }
