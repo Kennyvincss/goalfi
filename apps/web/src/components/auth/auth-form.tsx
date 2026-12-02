@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { TelegramLoginButton } from "./telegram-login";
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
@@ -55,8 +54,6 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         {error && <p className="rounded-md bg-no-soft px-3 py-2 text-sm text-no" role="alert">{error}</p>}
         <Button className="w-full" disabled={busy}>{busy ? "Please wait…" : mode === "signup" ? "Create account" : "Sign in"}</Button>
       </form>
-      <div className="flex items-center gap-3 text-xs text-muted-foreground"><div className="h-px flex-1 bg-border" />or<div className="h-px flex-1 bg-border" /></div>
-      <TelegramLoginButton onDone={() => { router.push(next); router.refresh(); }} />
       <p className="text-center text-sm text-muted-foreground">
         {mode === "signup" ? <>Already have an account? <Link className="text-primary" href="/login">Sign in</Link></> : <>New to GoalFi? <Link className="text-primary" href="/signup">Create an account</Link></>}
       </p>
