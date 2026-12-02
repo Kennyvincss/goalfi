@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { BarChart3, Compass, Plus, Send, Wallet } from "lucide-react";
+import { CheckCircle2, Compass, Flame, Plus, Send, Star, Target } from "lucide-react";
 import { prisma } from "@goalfi/db";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChallengeCard } from "@/components/challenge-card";
 import { EmptyState } from "@/components/empty-state";
-import { Stat } from "@/components/stat";
+import { KpiCard } from "@/components/kpi-card";
+import { Badge } from "@/components/ui/badge";
+import { formatProbability, displayStatus, successRate } from "@goalfi/core";
 import { getCurrentUser } from "@/lib/server/auth";
 import { challengeCardInclude, listChallenges } from "@/lib/server/queries";
 import { userStats } from "@/lib/server/user-stats";
@@ -41,6 +43,7 @@ export default async function Dashboard() {
   const [onboarding, record] = await Promise.all([onboardingState(services(), user.id), trackRecord(services(), user.id)]);
   const badges = earnedBadges(record);
   const upNext = nextBadges(record, 3);
+  const rate = successRate(record);
   const checklist = [
     { done: onboarding.hasAccount, label: "Connect a watch or app", hint: "so challenges verify themselves", href: "/welcome?step=1" },
     { done: onboarding.hasActivity, label: "Join or create a challenge", hint: "pick from ideas built for you", href: "/welcome?step=2" },
@@ -49,18 +52,16 @@ export default async function Dashboard() {
   ];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-10 px-4 py-10">
+    <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Welcome back, {user.displayName ?? user.username}</h1>
-          <p className="mt-1 text-muted-foreground">Here’s where your commitments stand.</p>
+          <h1 className="text-2xl font-bold tracking-tight">Overview</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Welcome back, {user.displayName ?? user.username}. Here’s where your commitments stand.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild><Link href="/challenges/new"><Plus />Create challenge</Link></Button>
-          <Button asChild variant="outline"><Link href="/discover"><Compass />Explore</Link></Button>
-          <Button asChild variant="outline"><Link href="/markets"><BarChart3 />Markets</Link></Button>
           {!user.telegramId && <Button asChild variant="outline"><Link href="/settings#telegram"><Send />Connect Telegram</Link></Button>}
-          <Button asChild variant="outline"><Link href="/portfolio"><Wallet />Portfolio</Link></Button>
+          <Button asChild variant="outline"><Link href="/discover"><Compass />Explore</Link></Button>
+          <Button asChild><Link href="/challenges/new"><Plus />Create challenge</Link></Button>
         </div>
       </div>
 
@@ -85,28 +86,58 @@ export default async function Dashboard() {
         </Card>
       )}
 
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-        <Stat label="Joined" value={stats.joined} />
-        <Stat label="Created" value={stats.created} />
-        <Stat label="Completed" value={stats.completed} />
-        <Stat label="Active" value={stats.active} />
-        <Stat label="Approved submissions" value={stats.approved} />
-        <Stat label="Current streak" value={stats.currentStreak} hint={`Best ${stats.longestStreak}`} />
-        <Stat label="Reputation" value={stats.reputation} />
-        <Stat label="Open positions" value={user.walletAddress ? positions : "—"} hint={user.walletAddress ? (claimable ? `${claimable} resolved` : undefined) : "No wallet linked"} />
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Your numbers">
+        <KpiCard icon={Star} tone="violet" label="Reputation" note={`${stats.approved} approved submission${stats.approved === 1 ? "" : "s"}`} value={stats.reputation} href={`/profile/${user.username}`} />
+        <KpiCard icon={Target} tone="sky" label="Active challenges" note={`${stats.joined} joined · ${stats.created} created`} value={stats.active} href="/challenges" />
+        <KpiCard icon={CheckCircle2} tone="emerald" label="Completed" note="challenges you finished" value={stats.completed}
+          pill={rate !== null ? `${Math.round(rate * 100)}% success` : undefined} pillTone={rate !== null && rate >= 0.5 ? "up" : "down"} href={`/profile/${user.username}`} />
+        <KpiCard icon={Flame} tone="amber" label="Current streak" note={`Best ${stats.longestStreak}`} value={stats.currentStreak}
+          pill={user.walletAddress ? `${positions} open position${positions === 1 ? "" : "s"}` : undefined} pillTone="neutral" href={user.walletAddress ? "/portfolio" : "/challenges"} />
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
-        <section>
-          <h2 className="text-lg font-semibold">Active challenges</h2>
-          <div className="mt-4">
-            {active.length > 0 ? (
-              <div className="grid gap-4 sm:grid-cols-2">{active.map((c) => <ChallengeCard key={c.id} c={c} />)}</div>
-            ) : (
-              <EmptyState title="No active challenges" action={<Button asChild variant="outline"><Link href="/discover">Find one to join</Link></Button>} />
-            )}
+        <Card className="min-w-0 overflow-hidden">
+          <div className="flex items-center justify-between gap-3 p-5 pb-3">
+            <div>
+              <h2 className="font-semibold">Active challenges</h2>
+              <p className="text-xs text-muted-foreground">What you’re part of right now</p>
+            </div>
+            <Button asChild variant="outline" size="sm"><Link href="/challenges">See all</Link></Button>
           </div>
-        </section>
+          {active.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-sm">
+                <thead>
+                  <tr className="border-y bg-muted/50 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <th className="px-5 py-2.5">Challenge</th><th className="px-3 py-2.5">Joined</th><th className="px-3 py-2.5">Ends</th><th className="px-3 py-2.5">Market</th><th className="px-5 py-2.5 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {active.map((c) => {
+                    const yes = c.market?.snapshots[0]?.yesPrice;
+                    const st = displayStatus(c.status, c.startDate);
+                    return (
+                      <tr key={c.id} className="hover:bg-muted/40">
+                        <td className="px-5 py-3">
+                          <Link href={`/challenges/${c.slug}`} className="line-clamp-1 font-medium hover:text-primary">{c.title}</Link>
+                          <div className="text-xs text-muted-foreground">{c.category.name}{c.community ? ` · ${c.community.name}` : ""}</div>
+                        </td>
+                        <td className="px-3 py-3 tabular">{c._count.participants}</td>
+                        <td className="whitespace-nowrap px-3 py-3 text-muted-foreground tabular">{timeRemaining(c.endDate)}</td>
+                        <td className="px-3 py-3">{c.market && yes !== undefined && Number.isFinite(yes)
+                          ? <span className="rounded-full bg-yes-soft px-2 py-0.5 text-xs font-semibold text-yes tabular">YES {formatProbability(yes)}</span>
+                          : <span className="text-xs text-muted-foreground">{c.market ? "Opening" : "—"}</span>}</td>
+                        <td className="px-5 py-3 text-right"><Badge variant={st === "ACTIVE" ? "yes" : st === "IN_REVIEW" ? "warning" : "outline"}>{st === "ACTIVE" ? "Live" : st === "IN_REVIEW" ? "In review" : "Upcoming"}</Badge></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="p-5 pt-0"><EmptyState title="No active challenges" action={<Button asChild variant="outline"><Link href="/discover">Find one to join</Link></Button>} /></div>
+          )}
+        </Card>
         <div className="space-y-6">
           <Card>
             <CardHeader><CardTitle>Badges</CardTitle></CardHeader>

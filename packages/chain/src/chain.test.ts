@@ -102,4 +102,9 @@ describe("wallet signature", () => {
   it("rejects another wallet", () =>
     expect(verifyWalletSignature(msg, sig, Keypair.generate().publicKey.toBase58())).toBe(false));
   it("rejects garbage", () => expect(verifyWalletSignature(msg, "xyz", wallet)).toBe(false));
+  it("tolerates stray spaces and quotes around pasted settings", async () => {
+    const { chainConfigFromEnv } = await import("./config");
+    expect(chainConfigFromEnv({ GOALFI_CLUSTER: " mainnet-beta ", GOALFI_RPC_URL: "https://mainnet.helius-rpc.com/?api-key=x ", GOALFI_ENABLE_MAINNET: '"I_UNDERSTAND_THE_RISKS" ' }).cluster).toBe("mainnet-beta");
+    expect(() => chainConfigFromEnv({ GOALFI_CLUSTER: "mainnet-beta", GOALFI_RPC_URL: "https://mainnet.helius-rpc.com/?api-key=x", GOALFI_ENABLE_MAINNET: "yes" })).toThrow(/Mainnet is disabled/);
+  });
 });

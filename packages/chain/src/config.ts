@@ -65,10 +65,12 @@ export function chainConfig(cluster: ClusterName, rpcUrl: string, opts: { mainne
 
 /** Server-side config from env (GOALFI_CLUSTER / GOALFI_RPC_URL / GOALFI_ENABLE_MAINNET). */
 export function chainConfigFromEnv(env: Record<string, string | undefined> = process.env): ChainConfig {
-  const cluster = (env.GOALFI_CLUSTER ?? "devnet") as ClusterName;
-  const rpc = env.GOALFI_RPC_URL ?? (cluster === "devnet" ? "https://api.devnet.solana.com" : "");
+  // Values pasted into hosting dashboards often carry stray spaces or quotes: ignore those.
+  const clean = (v: string | undefined) => v?.trim().replace(/^["']|["']$/g, "").trim() || undefined;
+  const cluster = (clean(env.GOALFI_CLUSTER) ?? "devnet") as ClusterName;
+  const rpc = clean(env.GOALFI_RPC_URL) ?? (cluster === "devnet" ? "https://api.devnet.solana.com" : "");
   if (!rpc) throw new Error("GOALFI_RPC_URL is required");
-  return chainConfig(cluster, rpc, { mainnetOptIn: env.GOALFI_ENABLE_MAINNET });
+  return chainConfig(cluster, rpc, { mainnetOptIn: clean(env.GOALFI_ENABLE_MAINNET) });
 }
 
 export function makeConnection(cfg: ChainConfig): Connection {

@@ -117,8 +117,8 @@ In Telegram, open **@BotFather**:
 1. `/newbot` → name `GoalFi` → pick a username, e.g. `GoalFiBot`. Copy the **token**: this is `TELEGRAM_BOT_TOKEN`.
 2. `/setjoingroups` → choose your bot → **Enable** (required for “Add GoalFi to a group”).
 3. Privacy mode can stay **enabled**; commands still work.
-4. `/setdomain` → do this **after step 5**, with your Vercel domain (e.g. `goalfi.vercel.app`).
-   The Telegram Login button on the website only works on this domain.
+4. People connect Telegram from **Settings → Telegram → Connect through the GoalFi bot** (a one-time link that opens
+   the bot). There's no "Log in with Telegram" button, so `/setdomain` isn't needed.
 
 ---
 
