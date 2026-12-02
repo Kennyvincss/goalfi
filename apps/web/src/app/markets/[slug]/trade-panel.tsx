@@ -1,5 +1,6 @@
 "use client";
 
+import { NETWORK } from "@/lib/network";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useWallet } from "@solana/wallet-adapter-react";
@@ -51,8 +52,8 @@ export function TradePanel() {
         if (q.ok && q.amountOut > 0n) setQuote({ amountIn: amount, amountOut: q.amountOut, key: quoteKey });
         else if (q.runtimeError) {
           // Solana refused the test-run before the market program ran: diagnose the wallet account.
-          const diag = await describeFeePayer(client.connection, owner).catch(() => "");
-          setQuote({ error: `${explainFailure(q.error ?? "", q.logs, cfg.symbol)} (${q.error}) ${diag}`.trim(), key: quoteKey, runtime: true });
+          const diag = await describeFeePayer(client.connection, owner, NETWORK).catch(() => "");
+          setQuote({ error: `${explainFailure(q.error ?? "", q.logs, cfg.symbol, NETWORK)} (${q.error}) ${diag}`.trim(), key: quoteKey, runtime: true });
         } else setQuote({ error: q.error ? friendlyError({ message: q.logs.join("\n") || q.error, logs: q.logs }) : "No output", key: quoteKey, runtime: false });
       } catch (e) {
         setQuote({ error: friendlyError(e), key: quoteKey, runtime: false });

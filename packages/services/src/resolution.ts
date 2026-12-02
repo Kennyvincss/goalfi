@@ -10,6 +10,7 @@ import { audit } from "./audit";
 import { scanSelfBets } from "./integrity";
 import { SYNC_GRACE_HOURS } from "./accounts/service";
 import { assertNotPaused } from "./safety";
+import { onActiveNetwork } from "./network-switch";
 import { alertConfigFromEnv, sendAdminAlert, type AlertConfig } from "./alerts";
 import type { Challenge } from "@goalfi/db";
 
@@ -30,7 +31,7 @@ async function gatherResolutionInput(ctx: ServiceContext, challengeId: string) {
       .map((e) => ({ progressValue: e.progressValue ? Number(e.progressValue) : null, activityDate: e.activityDate?.toISOString().slice(0, 10) ?? null })),
   }));
   // A market that never made it on-chain can't block resolution forever.
-  const marketUsable = c.market && !["CREATING", "FAILED"].includes(c.market.status);
+  const marketUsable = c.market && !["CREATING", "FAILED"].includes(c.market.status) && onActiveNetwork(ctx, c.market);
   return {
     now: ctx.now(),
     challenge: {
@@ -109,8 +110,9 @@ export async function executeResolution(
   const c = await ctx.db.challenge.findUnique({ where: { id: challengeId }, include: { market: true } });
   if (!c) throw notFound("Challenge not found");
   await assertNotPaused(ctx, "Settling challenges");
-  const m = c.market && !["CREATING", "FAILED"].includes(c.market.status) ? c.market : null;
-  if (c.market && !m) await ctx.db.market.update({ where: { id: c.market.id }, data: { status: "FAILED", lastError: "Never created on-chain; resolved off-chain" } });
+  const m = c.market && !["CREATING", "FAILED"].includes(c.market.status) && onActiveNetwork(ctx, c.market) ? c.market : null;
+  if (c.market && !m && c.market.status !== "FAILED")
+    await ctx.db.market.update({ where: { id: c.market.id }, data: { status: "FAILED", lastError: onActiveNetwork(ctx, c.market) ? "Never created on-chain; resolved off-chain" : "Market on another Solana network; resolved off-chain" } });
 
   // Lock: only one resolver can move the challenge into RESOLVING.
   const lock = await ctx.db.challenge.updateMany({ where: { id: c.id, status: { in: ["ACTIVE", "IN_REVIEW", "UPCOMING"] } }, data: { status: "RESOLVING" } });
@@ -228,7 +230,7 @@ async function resolutionReportInternal(ctx: ServiceContext, challengeId: string
 export async function reconcileResolutions(ctx: ServiceContext): Promise<number> {
   const gw = ctx.gateway;
   if (!gw) return 0;
-  const stuck = await ctx.db.market.findMany({ where: { status: "RESOLVING", marketAddress: { not: null } }, include: { challenge: true } });
+  const stuck = await ctx.db.market.findMany({ where: { status: "RESOLVING", marketAddress: { not: null }, cluster: gw.cluster }, include: { challenge: true } });
   let done = 0;
   for (const m of stuck) {
     const state = await gw.fetchMarket(m.marketAddress!).catch(() => null);

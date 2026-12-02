@@ -41,7 +41,8 @@ GoalFi resolves every market with its own **market-authority key**, so users tru
 |---|---|---|
 | pm-AMM program audited | ❓ | GoalFi uses the Predict pm-AMM program; it doesn't deploy its own. Ask the Predict team for audit reports before trusting it with real money. |
 | Market-authority key kept out of the web server | ❌ | Today it is an environment variable on Vercel (a "hot key"). For mainnet, use a hardware-backed signer (cloud KMS or HSM) or a separate signing service with alerts, and limit what it can sign. |
-| Separate keys for devnet and mainnet | 🟡 | Supported by config; make sure the mainnet key is new and never used on devnet. |
+| Separate keys for devnet and mainnet | 🟡 | Supported by config; make sure the mainnet key is new and never used on devnet (DEPLOYMENT.md → Mainnet, step 1). |
+| Clean switch from devnet | ✅ | Unfinished devnet markets are closed automatically after the switch; their challenges settle from evidence. Wallet help texts follow the network. |
 | Key-compromise plan | ❌ | Who rotates the key, how open markets are handled, how users are told. |
 | Users keep their own funds (non-custodial) | ✅ | Users sign every trade in their own wallet; GoalFi never holds their USDC. |
 | Mainnet switch locked by default | ✅ | `GOALFI_CLUSTER=mainnet-beta` refuses to start unless `GOALFI_ENABLE_MAINNET=I_UNDERSTAND_THE_RISKS` is also set. |

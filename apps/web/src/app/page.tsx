@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { IS_MAINNET } from "@/lib/network";
 import { ArrowRight, BarChart3, Bell, Coins, Flame, Lock, Scale, Send, ShieldCheck, Trophy, Users } from "lucide-react";
 import { INITIAL_CATEGORIES } from "@goalfi/core";
 import { Button } from "@/components/ui/button";
@@ -20,8 +21,10 @@ const FAQ = [
   { q: "Who decides whether a challenge succeeded?", a: "Humans, by rules published before the challenge starts. Appointed verifiers approve evidence against a threshold (for example 2 of 3), participants can dispute decisions, and an admin confirms the computed result. GoalFi's backend blocks resolution while any submission is unreviewed or any dispute is open." },
   { q: "Can someone change their evidence after submitting?", a: "No. Submissions are content-hashed and locked at the database level. A correction is a new submission that references the original, so the history stays visible." },
   { q: "When does trading stop?", a: "At the challenge end date. The pm-AMM market expires on-chain at that moment, so nobody can trade on the verification results. Review and disputes happen afterwards, then the market resolves." },
-  { q: "How do I get paid if I win?", a: "After resolution, each winning share redeems for 1 USDC (mUSDC on devnet), directly from the on-chain market to your own wallet. GoalFi never takes custody of your funds." },
-  { q: "Is this real money?", a: "GoalFi currently runs on Solana devnet with test tokens. Real-money trading stays disabled until the platform has passed security, legal and regulatory review." },
+  { q: "How do I get paid if I win?", a: `After resolution, each winning share redeems for 1 ${IS_MAINNET ? "USDC" : "mUSDC (test USDC)"}, directly from the on-chain market to your own wallet. GoalFi never takes custody of your funds.` },
+  IS_MAINNET
+    ? { q: "Is this real money?", a: "Yes. Markets run on Solana mainnet with real USDC, so you can lose what you trade. Only trade what you can afford to lose, and check that prediction markets are allowed where you live. Limits per market and per trade keep amounts small while GoalFi grows." }
+    : { q: "Is this real money?", a: "GoalFi currently runs on Solana devnet with test tokens. Real-money trading stays disabled until the platform has passed security, legal and regulatory review." },
   { q: "Does trading earn reputation?", a: "No. Reputation comes only from meaningful participation: approved evidence, completed challenges, streaks, successful challenges you created and fair verification. Trading has its own separate leaderboard." },
 ];
 

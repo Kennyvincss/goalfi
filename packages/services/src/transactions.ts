@@ -43,6 +43,7 @@ export async function submitUserTransaction(ctx: ServiceContext, actor: Actor, r
   const { signature, marketId, kind } = parsed.data;
   const market = await ctx.db.market.findUnique({ where: { id: marketId } });
   if (!market?.marketAddress) throw notFound("Market not found");
+  if (ctx.gateway && market.cluster !== ctx.gateway.cluster) throw conflict("This was a test market on another Solana network and is closed.");
   const existing = await ctx.db.transaction.findUnique({ where: { signature } });
   if (existing) {
     if (existing.userId !== actor.id) throw conflict("This transaction was already submitted by another account");

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 import { prisma } from "@goalfi/db";
 import { PM_AMM_DEPLOYMENTS } from "@goalfi/chain";
+import { DB_CLUSTER } from "@/lib/network";
 import { formatUsd } from "@goalfi/core";
 import { challengeAccess, challengeMarketLimits, emergencyState, tradeRestrictions } from "@goalfi/services";
 import { Badge } from "@/components/ui/badge";
@@ -48,7 +49,26 @@ export default async function MarketPage({ params }: { params: Promise<{ slug: s
     },
   });
   const m = c.market;
-  if (!m?.marketAddress || m.status === "CREATING" || m.status === "FAILED") notFound();
+  if (!m?.marketAddress || m.status === "CREATING") notFound();
+  if (m.status === "FAILED" || m.cluster !== DB_CLUSTER) {
+    // A market from the old network after a switch (or one that never launched): explain instead of a broken trading screen.
+    return (
+      <div className="mx-auto max-w-2xl space-y-4 px-4 py-16">
+        <h1 className="text-2xl font-bold tracking-tight">{c.marketQuestion ?? c.title}</h1>
+        <Card>
+          <CardContent className="space-y-3 pt-5 text-sm">
+            <p className="font-medium">This market is closed.</p>
+            <p className="text-muted-foreground">
+              {m.cluster !== DB_CLUSTER
+                ? `It was a test market on Solana ${m.cluster === "DEVNET" ? "devnet, with test tokens that have no value" : "mainnet"}. GoalFi now runs on ${DB_CLUSTER === "MAINNET" ? "mainnet" : "devnet"}, so it can’t be traded or claimed here.`
+                : m.lastError ?? "It never went live."}
+            </p>
+            <Link className="text-primary" href={`/challenges/${c.slug}`}>Go to the challenge →</Link>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const [vol, activity, myPositions] = await Promise.all([
     volumes([m.id]),

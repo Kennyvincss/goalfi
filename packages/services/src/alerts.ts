@@ -85,7 +85,7 @@ export async function alertsTick(ctx: ServiceContext, cfg: AlertConfig, fetchImp
 
   // A resolution was sent on-chain but hasn't been confirmed for 30+ minutes.
   const stuck = await ctx.db.market.findMany({
-    where: { status: "RESOLVING", updatedAt: { lt: new Date(now.getTime() - 0.5 * HOUR) } },
+    where: { status: "RESOLVING", updatedAt: { lt: new Date(now.getTime() - 0.5 * HOUR) }, ...(ctx.gateway ? { cluster: ctx.gateway.cluster } : {}) },
     select: { id: true, lastError: true, challenge: { select: { title: true, slug: true } } },
   });
   for (const m of stuck)
@@ -93,7 +93,7 @@ export async function alertsTick(ctx: ServiceContext, cfg: AlertConfig, fetchImp
 
   // Creating a market on-chain failed and nobody retried successfully.
   const notCreated = await ctx.db.market.findMany({
-    where: { status: "CREATING", lastError: { not: null } },
+    where: { status: "CREATING", lastError: { not: null }, ...(ctx.gateway ? { cluster: ctx.gateway.cluster } : {}) },
     select: { id: true, lastError: true, challenge: { select: { title: true, slug: true } } },
   });
   for (const m of notCreated)
