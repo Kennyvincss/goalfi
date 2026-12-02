@@ -125,7 +125,8 @@ export function useSendTx() {
   const [stage, setStage] = useState<string | null>(null);
   const [result, setResult] = useState<{ ok: boolean; text: string; sig?: string } | null>(null);
 
-  async function send(build: () => Promise<Transaction>, kind: TxKind, label: string, spendMicro?: bigint) {
+  /** `doneText` replaces the default "<label> confirmed." once GoalFi has recorded the transaction. */
+  async function send(build: () => Promise<Transaction>, kind: TxKind, label: string, spendMicro?: bigint, doneText?: string) {
     setResult(null);
     let sig: string | undefined;
     try {
@@ -151,7 +152,7 @@ export function useSendTx() {
       if (!r.ok) setResult({ ok: false, text: `${label} confirmed on-chain, but GoalFi couldn’t record it: ${d.error ?? r.status}`, sig });
       else if (d.status === "PENDING") setResult({ ok: true, text: `${label} confirmed on-chain. GoalFi is still indexing it.`, sig });
       else if (d.status === "FAILED") setResult({ ok: false, text: `${label} could not be verified: ${d.error}`, sig });
-      else setResult({ ok: true, text: `${label} confirmed.`, sig });
+      else setResult({ ok: true, text: doneText ?? `${label} confirmed.`, sig });
       await refresh();
       router.refresh();
     } catch (e) {
