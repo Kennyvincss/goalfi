@@ -99,11 +99,20 @@ async function session(name) {
   r = await creator.call(`/api/challenges/${bid}/confirm`, "POST", { acceptRules: false });
   ok("confirm requires explicit rule acceptance", r.status === 422);
   r = await creator.call(`/api/challenges/${bid}/confirm`, "POST", { acceptRules: true });
-  ok("on-chain creation failure surfaces as 502 (devnet unreachable here)", r.status === 502, r.data?.error?.slice(0, 120));
+  // Creator-paid setup: publishing spends nothing from GoalFi's key; the creator sets the market up from their wallet.
+  ok("publishing a market challenge doesn't touch the chain", r.status >= 200 && r.status < 300, r.status);
   const pg2 = await ctx.newPage();
   await pg2.goto(`${B}/challenges/${bslug}`);
-  ok("challenge page offers retry", await pg2.getByRole("button", { name: "Retry market creation" }).isVisible());
-  await pg2.screenshot({ path: require("node:path").join(OUT, "market-retry.png"), fullPage: false });
+  ok("creator is asked to set up the market from their wallet", (await pg2.getByRole("heading", { name: "Set up the market on Solana" }).isVisible()) && (await pg2.getByText(/one-off storage deposit, paid in SOL from your wallet/).isVisible()));
+  await pg2.screenshot({ path: require("node:path").join(OUT, "market-setup.png"), fullPage: false });
+  r = await creator.call(`/api/challenges/${bid}/market/prepare`, "POST");
+  ok("setting up needs a linked wallet", r.status === 422 && /Link your Solana wallet/.test(r.data?.error ?? ""), r.data?.error);
+  r = await v1.call(`/api/challenges/${bid}/market/prepare`, "POST");
+  ok("only the creator can set up the market", r.status === 403, r.status);
+  const { Keypair } = require("@solana/web3.js");
+  require("child_process").execSync(`psql -At ${process.env.DATABASE_URL}`, { input: `update users set wallet_address='${Keypair.generate().publicKey.toBase58()}' where username='${creator.username}'` });
+  r = await creator.call(`/api/challenges/${bid}/market/prepare`, "POST");
+  ok("Solana unreachable here: preparing fails cleanly (no crash)", r.status === 502 && /Couldn’t prepare the market/.test(r.data?.error ?? ""), `${r.status} ${r.data?.error?.slice(0, 100)}`);
   ok("pending-market challenge is not listed publicly", !(await (await fetch(`${B}/discover?q=Ship`)).text()).includes("Ship a website in 3 days"));
   await b.close();
 })();

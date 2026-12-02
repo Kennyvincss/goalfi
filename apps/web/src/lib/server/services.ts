@@ -29,6 +29,8 @@ export function services(): ServiceContext {
     trustMinAccountDays: process.env.TRUST_MIN_ACCOUNT_DAYS?.trim() ? Math.max(0, Number(process.env.TRUST_MIN_ACCOUNT_DAYS)) : undefined,
     // Overrides of markets holding this much USDC or more need a second platform admin (default 100; "off" disables).
     overrideApprovalUsdc: overrideThreshold(process.env.GOALFI_OVERRIDE_APPROVAL_USDC),
+    // The challenge creator pays the market's one-off setup cost from their wallet (set "off" to have GoalFi's key pay).
+    creatorPaysMarketSetup: (process.env.GOALFI_CREATOR_PAYS_MARKET_SETUP ?? "").trim().toLowerCase() !== "off",
   };
   return ctx;
 }

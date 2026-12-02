@@ -364,6 +364,7 @@ settlement, and shows a banner on every page. Claims from settled markets keep w
 | `GOALFI_ALERT_EMAIL` | with `RESEND_API_KEY` | optional | where alert emails go (comma-separated) |
 | `GOALFI_ALERT_FROM` | optional | optional | sender for alert emails once your domain is verified in Resend (default `GoalFi alerts <onboarding@resend.dev>`) |
 | `GOALFI_OVERRIDE_APPROVAL_USDC` | optional | | overrides of markets holding at least this much need a second platform admin (default `100`; `off` disables) |
+| `GOALFI_CREATOR_PAYS_MARKET_SETUP` | optional | | `off` makes GoalFi's market key pay each market's setup cost; by default the challenge's creator pays it from their wallet |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | optional | optional | browser push keys; generated automatically and stored in the database when not set |
 | `GOALFI_ENABLE_MAINNET` | | | `I_UNDERSTAND_THE_RISKS` only when switching to mainnet. See “Mainnet” below |
 
@@ -399,8 +400,9 @@ devnet markets stay as history with a "closed test market" note. If you can, let
 **Switching, step by step:**
 
 1. **A new market wallet.** In Phantom, add a **new** account named e.g. "GoalFi mainnet". Never reuse the devnet
-   key. Send it about **0.5 SOL** (real SOL: each new market costs a little for account rent). Export its private
-   key (Phantom → the account → Settings → Show private key).
+   key. Send it about **0.05 SOL**. Creators pay each market's setup cost themselves (see below), so this wallet only
+   pays the tiny fees for settling markets. Export its private key (Phantom → the account → Settings → Show private
+   key).
 2. **A mainnet RPC.** In Helius, copy your **mainnet** URL: `https://mainnet.helius-rpc.com/?api-key=YOUR-KEY`.
    In Helius, limit the key to your site's domain, because browsers can see it.
 3. **Vercel → Settings → Environment Variables:** set these (and the same on Railway, if the bot runs there).
@@ -420,6 +422,13 @@ devnet markets stay as history with a "closed test market" note. If you can, let
 5. **Test with a small amount yourself first.** Create a challenge with a 5 USDC market, buy 1 USDC of YES from a
    second account, and let it settle and claim. Each person needs a little real SOL (about 0.01) for fees and USDC
    on Solana in Phantom, with Testnet Mode **off**.
+
+**Who pays for creating markets.** Creating a market on Solana needs a one-off storage deposit (about 0.02 SOL)
+plus a network fee. By default the **challenge's creator pays it** from their own wallet: on the challenge page they
+press "Set up the market" and approve one transaction. In that transaction their wallet sends GoalFi's key the exact
+cost, measured just before, and GoalFi's key creates the market. It's all or nothing, and GoalFi's key stays the
+only one that can settle it. To have GoalFi's key pay instead (the old behaviour), set
+`GOALFI_CREATOR_PAYS_MARKET_SETUP=off` and keep more SOL in the market wallet (0.5 SOL or so).
 
 **Going back to devnet:** set the same variables back to their devnet values and remove `GOALFI_ENABLE_MAINNET`.
 Mainnet markets are then closed the same way.

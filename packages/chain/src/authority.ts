@@ -2,7 +2,9 @@ import {
   ComputeBudgetProgram,
   Keypair,
   PublicKey,
+  SystemProgram,
   Transaction,
+  TransactionMessage,
   VersionedTransaction,
   type Connection,
   type TransactionInstruction,
@@ -140,6 +142,65 @@ export async function createBinaryMarket(
   const acc = await ctx.client.fetchMarket(market);
   if (!acc) throw new ChainTxError("market account missing after confirmed creation", sent.signature, null);
   return { market, signature: sent.signature, view: toMarketView(market, acc) };
+}
+
+export interface PreparedCreate {
+  /** Base64 transaction: already signed by the market authority; the payer's wallet adds its signature and sends it. */
+  transaction: string;
+  /** What the payer reimburses the authority (lamports): the storage deposit for the market's new accounts. */
+  costLamports: number;
+  market: PublicKey;
+  blockhash: string;
+  lastValidBlockHeight: number;
+}
+
+/**
+ * Creator-paid market creation. The program makes the authority pay the rent for a new market's
+ * accounts, and only the authority can later resolve it, so the authority must stay the signer. This
+ * builds one atomic transaction in which the payer (the challenge creator's wallet):
+ *   1. pays the network fee (fee payer),
+ *   2. sends the authority exactly the rent the creation will cost (measured by simulation first),
+ *   3. pays for the collateral token accounts if they don't exist yet,
+ * and the authority creates the market. If any step fails, nothing happens, including the payment.
+ * The authority signs here; the payer's wallet signs and sends. Changing anything breaks the authority's signature.
+ */
+export async function prepareCreatorPaidMarket(ctx: AuthorityContext, p: CreateMarketParams, payer: PublicKey): Promise<PreparedCreate> {
+  const authority = ctx.keypair.publicKey;
+  const market = ctx.client.marketPda(p.onchainId);
+  if (await ctx.client.fetchMarket(market)) throw new Error("market already exists on-chain");
+  const mint = ctx.cfg.collateralMint;
+  const create = await ctx.client.ix.initializeMarket({
+    authority,
+    marketId: p.onchainId,
+    endTs: Math.floor(p.endTs.getTime() / 1000),
+    name: p.name,
+    initialPriceBps: p.initialPriceBps,
+  });
+  const cu = ComputeBudgetProgram.setComputeUnitLimit({ units: CU.HEAVY });
+  const { blockhash, lastValidBlockHeight } = await ctx.connection.getLatestBlockhash("confirmed");
+
+  // 1) Measure: run the creation alone with the authority paying everything, read the authority's balance after.
+  const probe = new TransactionMessage({ payerKey: authority, recentBlockhash: blockhash, instructions: [cu, create] }).compileToLegacyMessage();
+  const [before, sim, fee] = await Promise.all([
+    ctx.connection.getBalance(authority, "confirmed"),
+    ctx.connection.simulateTransaction(new VersionedTransaction(probe), { sigVerify: false, commitment: "confirmed", accounts: { encoding: "base64", addresses: [authority.toBase58()] } }),
+    ctx.connection.getFeeForMessage(probe, "confirmed"),
+  ]);
+  if (sim.value.err) throw new ChainTxError(`market creation would fail: ${JSON.stringify(sim.value.err)}`, null, mapAnchorError({ logs: sim.value.logs ?? [] }));
+  const after = sim.value.accounts?.[0]?.lamports;
+  if (after === undefined || after === null) throw new Error("couldn't measure the market creation cost");
+  const costLamports = Math.max(0, before - after - (fee.value ?? 0));
+
+  // 2) Build the real transaction: payer reimburses first, then everything else.
+  const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight }).add(
+    cu,
+    SystemProgram.transfer({ fromPubkey: payer, toPubkey: authority, lamports: costLamports }),
+    createAssociatedTokenAccountIdempotentInstruction(payer, getAssociatedTokenAddressSync(mint, authority, true), authority, mint),
+    createAssociatedTokenAccountIdempotentInstruction(payer, getAssociatedTokenAddressSync(mint, PROTOCOL_DAO, true), PROTOCOL_DAO, mint),
+    create,
+  );
+  tx.partialSign(ctx.keypair);
+  return { transaction: tx.serialize({ requireAllSignatures: false, verifySignatures: true }).toString("base64"), costLamports, market, blockhash, lastValidBlockHeight };
 }
 
 /**

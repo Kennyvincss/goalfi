@@ -180,6 +180,8 @@ export async function confirmChallenge(ctx: ServiceContext, actor: Actor, challe
     return { challenge: confirmed, marketRow };
   });
   await audit(ctx.db, actor.id, "challenge.confirmed", "Challenge", c.id, { market: "BINARY", onchainId: onchainId.toString() });
+  // Creator-paid setup: the market is created from the creator's wallet on the challenge page (prepareMarketCreation).
+  if (ctx.creatorPaysMarketSetup) return { challenge: confirmed, market: marketRow };
   const created = await createMarketOnchain(ctx, marketRow.id);
   return { challenge: confirmed, market: created };
 }
@@ -200,26 +202,7 @@ export async function createMarketOnchain(ctx: ServiceContext, marketId: string)
         await ctx.db.market.update({ where: { id: m.id }, data: { creationSignature: signature } });
       },
     );
-    const updated = await ctx.db.market.update({
-      where: { id: m.id },
-      data: { status: "AWAITING_LIQUIDITY", marketAddress: res.address, ...(res.signature ? { creationSignature: res.signature } : {}), lastError: null },
-    });
-    const sig = res.signature ?? updated.creationSignature;
-    if (sig) {
-      // Record only real signatures. (null = the PDA already existed, e.g. after a crash mid-create.)
-      await ctx.db.transaction.upsert({
-        where: { signature: sig },
-        update: { status: "CONFIRMED", confirmedAt: ctx.now() },
-        create: { signature: sig, kind: "CREATE_MARKET", marketId: m.id, status: "CONFIRMED", confirmedAt: ctx.now() },
-      });
-    }
-    await notify(ctx.db, [m.challenge.creatorId], {
-      type: "MARKET_UPDATE",
-      message: `Your market for “${m.challenge.title}” is on-chain. Fund the initial liquidity to go live.`,
-      link: link(ctx, `/challenges/${m.challenge.slug}`),
-      dedupKey: `MARKET_CREATED:${m.id}`,
-    });
-    return updated;
+    return markMarketCreated(ctx, m, res.address, res.signature, null);
   } catch (err) {
     const msg = (err as Error).message.slice(0, 500);
     await ctx.db.market.update({ where: { id: m.id }, data: { lastError: msg } });
@@ -227,9 +210,111 @@ export async function createMarketOnchain(ctx: ServiceContext, marketId: string)
   }
 }
 
+/** The market exists on-chain: record it, and tell the creator to fund it. Idempotent. */
+async function markMarketCreated(
+  ctx: ServiceContext,
+  m: { id: string; challenge: { creatorId: string; title: string; slug: string } },
+  address: string, signature: string | null, payerId: string | null,
+) {
+  const updated = await ctx.db.market.update({
+    where: { id: m.id },
+    data: { status: "AWAITING_LIQUIDITY", marketAddress: address, ...(signature ? { creationSignature: signature } : {}), lastError: null },
+  });
+  const sig = signature ?? updated.creationSignature;
+  if (sig) {
+    // Record only real signatures. (null = the PDA already existed, e.g. after a crash mid-create.)
+    await ctx.db.transaction.upsert({
+      where: { signature: sig },
+      update: { status: "CONFIRMED", confirmedAt: ctx.now() },
+      create: { signature: sig, kind: "CREATE_MARKET", marketId: m.id, userId: payerId, status: "CONFIRMED", confirmedAt: ctx.now() },
+    });
+  }
+  await notify(ctx.db, [m.challenge.creatorId], {
+    type: "MARKET_UPDATE",
+    message: `Your market for “${m.challenge.title}” is on-chain. Fund the initial liquidity to go live.`,
+    link: link(ctx, `/challenges/${m.challenge.slug}`),
+    dedupKey: `MARKET_CREATED:${m.id}`,
+  });
+  return updated;
+}
+
+async function creatableMarket(ctx: ServiceContext, actor: Actor, challengeId: string) {
+  const gw = ctx.gateway;
+  if (!gw) throw new ServiceError(503, "Market creation is not configured on this server");
+  const c = await ctx.db.challenge.findUnique({ where: { id: challengeId }, include: { market: true } });
+  if (!c?.market) throw notFound("This challenge has no market");
+  if (c.creatorId !== actor.id) throw forbidden("Only the challenge’s creator sets up its market");
+  const m = { ...c.market, challenge: { creatorId: c.creatorId, title: c.title, slug: c.slug } };
+  if (m.cluster !== gw.cluster) throw conflict("This market was set up on another Solana network. Create the challenge again.");
+  return { gw, c, m };
+}
+
+/**
+ * Creator-paid setup, step 1: a transaction for the creator's linked wallet that pays the market's
+ * one-off setup cost and the fee, while GoalFi's key creates (and keeps control of) the market.
+ */
+export async function prepareMarketCreation(ctx: ServiceContext, actor: Actor, challengeId: string) {
+  const { gw, c, m } = await creatableMarket(ctx, actor, challengeId);
+  if (m.status !== "CREATING") throw conflict("The market is already on Solana");
+  await assertNotPaused(ctx, "Creating markets");
+  if (!actor.walletAddress) throw invalid("Link your Solana wallet in Settings first: it pays the market’s setup cost.");
+  if (!gw.prepareCreatorPaidMarket) throw new ServiceError(503, "This server creates markets itself");
+  if (m.endTs.getTime() - ctx.now().getTime() < PM_AMM_LIMITS.MARKET_MIN_SECS * 1000)
+    throw conflict("The challenge ends too soon for a market. Markets need at least 5 minutes before they close.");
+  const address = m.marketAddress ?? gw.marketAddressFor(BigInt(m.onchainId));
+  const onChain = await gw.fetchMarket(address).catch(() => {
+    throw new ServiceError(502, "Couldn’t prepare the market: Solana didn’t answer. Try again in a minute.");
+  });
+  if (onChain) {
+    await markMarketCreated(ctx, m, address, null, actor.id);
+    return { alreadyCreated: true as const, marketAddress: address };
+  }
+  const prepared = await gw.prepareCreatorPaidMarket({
+    onchainId: BigInt(m.onchainId), endTs: m.endTs, name: onchainMarketName(c.marketQuestion ?? c.title), initialPriceBps: m.initialPriceBps, payer: actor.walletAddress,
+  }).catch((e: Error) => {
+    throw new ServiceError(502, `Couldn’t prepare the market: ${e.message.slice(0, 300)}`);
+  });
+  return { alreadyCreated: false as const, marketAddress: address, transaction: prepared.transaction, costLamports: prepared.costLamports, lastValidBlockHeight: prepared.lastValidBlockHeight };
+}
+
+/** Creator-paid setup, step 2: the creator's wallet sent it; record the market once it's on Solana. */
+export async function confirmMarketCreation(ctx: ServiceContext, actor: Actor, challengeId: string, raw: unknown) {
+  const parsed = z.object({ signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,90}$/) }).safeParse(raw);
+  if (!parsed.success) throw invalid("Validation failed", z.flattenError(parsed.error).fieldErrors);
+  const { gw, m } = await creatableMarket(ctx, actor, challengeId);
+  if (m.status !== "CREATING") return m;
+  const address = m.marketAddress ?? gw.marketAddressFor(BigInt(m.onchainId));
+  if (!(await gw.fetchMarket(address).catch(() => null))) throw conflict("Solana hasn’t confirmed the market yet. Wait a few seconds and try again.");
+  await audit(ctx.db, actor.id, "market.created_by_creator", "Market", m.id, { signature: parsed.data.signature });
+  return markMarketCreated(ctx, m, address, parsed.data.signature, actor.id);
+}
+
+/** Scheduler: markets a creator created whose confirmation never reached GoalFi (closed tab, lost connection). */
+export async function syncCreatedMarkets(ctx: ServiceContext): Promise<number> {
+  const gw = ctx.gateway;
+  if (!gw) return 0;
+  const waiting = await ctx.db.market.findMany({
+    where: { status: "CREATING", cluster: gw.cluster, createdAt: { gte: new Date(ctx.now().getTime() - 31 * 86_400_000) } },
+    include: { challenge: { select: { creatorId: true, title: true, slug: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
+  let n = 0;
+  for (const m of waiting) {
+    const address = m.marketAddress ?? gw.marketAddressFor(BigInt(m.onchainId));
+    if (await gw.fetchMarket(address).catch(() => null)) {
+      await markMarketCreated(ctx, m, address, null, null);
+      n++;
+    }
+  }
+  return n;
+}
+
 export async function retryMarketCreation(ctx: ServiceContext, actor: Actor, challengeId: string) {
   const a = await challengeAccess(ctx.db, challengeId, actor);
   if (!a.isAdmin) throw forbidden();
+  if (ctx.creatorPaysMarketSetup && actor.role !== "PLATFORM_ADMIN")
+    throw conflict("The creator sets up this market from their wallet with “Create the market” on the challenge page.");
   if (!a.challenge.market) throw notFound("No market");
   return createMarketOnchain(ctx, a.challenge.market.id);
 }

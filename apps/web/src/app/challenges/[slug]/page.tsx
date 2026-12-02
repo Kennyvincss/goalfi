@@ -180,6 +180,7 @@ export default async function ChallengePage({ params }: { params: Promise<{ slug
             fundedMicro={m.fundedAmount.toString()} targetMicro={m.liquidityTargetUsdc.toString()}
             canManage={access.isAdmin} isCreator={access.isCreator} linkedWallet={user?.walletAddress ?? null}
             pausedReason={emergency?.reason ?? null}
+            creatorPays={!!ctx.creatorPaysMarketSetup}
           />
         )}
         {report && (

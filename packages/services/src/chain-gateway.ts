@@ -1,5 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
-import {
+import { prepareCreatorPaidMarket,
   authorityContext,
   chainConfigFromEnv,
   createBinaryMarket,
@@ -46,6 +46,10 @@ export function createChainGateway(env: Record<string, string | undefined> = pro
     async createBinaryMarket(p, onSigned) {
       const r = await createBinaryMarket(ctx, p, onSigned);
       return { address: r.market.toBase58(), signature: r.signature };
+    },
+    async prepareCreatorPaidMarket(p) {
+      const r = await prepareCreatorPaidMarket(ctx, p, new PublicKey(p.payer));
+      return { transaction: r.transaction, costLamports: r.costLamports, lastValidBlockHeight: r.lastValidBlockHeight };
     },
     async resolveBinaryMarket(p, onSigned) {
       const r = await resolveBinaryMarket(ctx, { market: new PublicKey(p.address), side: p.side }, onSigned);
