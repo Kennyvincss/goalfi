@@ -24,6 +24,17 @@ export function PositionPanel({ investedMicro }: { investedMicro: { yes: string;
   const invested = { yes: BigInt(investedMicro.yes), no: BigInt(investedMicro.no) };
   const hadPosition = invested.yes > 0n || invested.no > 0n;
   if (empty && !hadPosition) return null;
+  const loser = winner === "YES" ? "NO" : winner === "NO" ? "YES" : null;
+  const spentOn = (s: "YES" | "NO" | null) => (s === "YES" ? invested.yes : s === "NO" ? invested.no : 0n);
+  const payout = val.kind === "settled" ? val.claimableMicro : 0n;
+  // Plain-language summary once nothing is left in this market.
+  const closedNote = !winner
+    ? "Position settled. Nothing left to claim."
+    : spentOn(loser) > 0n && spentOn(winner) === 0n
+      ? `${winner} won, so your ${loser} shares ended up worth 0. You spent ${fmt(spentOn(loser))} ${cfg.symbol} on them. Your position is closed; nothing was paid out.`
+      : spentOn(winner) > 0n && spentOn(loser) === 0n
+        ? `${winner} won. Your position is closed and your winnings went to your wallet.`
+        : `${winner} won. Your position is closed; nothing is left to claim.`;
 
   return (
     <Card>
@@ -44,11 +55,17 @@ export function PositionPanel({ investedMicro }: { investedMicro: { yes: string;
         {val.kind === "settled" && (
           <div className="flex justify-between font-medium"><span>Claimable ({winner} won)</span><span>{fmt(val.claimableMicro)} {cfg.symbol}</span></div>
         )}
-        {view.resolved && empty && hadPosition && <p className="text-muted-foreground">Position settled. Nothing left to claim.</p>}
+        {view.resolved && empty && hadPosition && !result && <p className="text-muted-foreground">{closedNote}</p>}
+        {view.resolved && !empty && payout === 0n && winner && (
+          <p className="text-muted-foreground">Your {loser} shares are worth 0 because {winner} won. Closing the position only removes them from your wallet; nothing is paid out.</p>
+        )}
         {view.resolved && !empty && walletOk && (
-          <Button className="w-full" variant="yes" disabled={!!stage}
-            onClick={() => send(() => buildClaimWinningsTx(client, { owner, keys }), "CLAIM_WINNINGS", "Claim")}>
-            {stage ?? (val.kind === "settled" && val.claimableMicro > 0n ? `Claim ${fmt(val.claimableMicro)} ${cfg.symbol}` : "Close position (burn losing shares)")}
+          <Button className="w-full" variant={payout > 0n ? "yes" : "outline"} disabled={!!stage}
+            onClick={() => payout > 0n
+              ? send(() => buildClaimWinningsTx(client, { owner, keys }), "CLAIM_WINNINGS", "Claim", undefined, `You claimed ${fmt(payout)} ${cfg.symbol}. It’s in your wallet now.`)
+              : send(() => buildClaimWinningsTx(client, { owner, keys }), "CLAIM_WINNINGS", "Closing the position", undefined,
+                `Position closed. Your ${loser ?? "losing"} shares were worth 0${winner ? ` because ${winner} won` : ""}, so nothing was paid out${spentOn(loser) > 0n ? ` (you spent ${fmt(spentOn(loser))} ${cfg.symbol} on them)` : ""}.`)}>
+            {stage ?? (payout > 0n ? `Claim ${fmt(payout)} ${cfg.symbol}` : `Close position (remove worthless ${loser ?? ""} shares)`.replace("  ", " "))}
           </Button>
         )}
         {!view.resolved && pairs > 0n && walletOk && (
@@ -61,7 +78,7 @@ export function PositionPanel({ investedMicro }: { investedMicro: { yes: string;
           </div>
         )}
         {result && (
-          <div className={cn("rounded-md px-3 py-2", result.ok ? "bg-yes-soft text-yes" : "bg-no-soft text-no")} role="status">
+          <div className={cn("rounded-md px-3 py-2", !result.ok ? "bg-no-soft text-no" : payout > 0n || /You claimed/.test(result.text) ? "bg-yes-soft text-yes" : "bg-muted text-foreground")} role="status">
             {result.text} {result.sig && <a className="underline" href={explorerTx(cfg.cluster, result.sig)} target="_blank" rel="noreferrer">View transaction</a>}
           </div>
         )}

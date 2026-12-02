@@ -48,7 +48,7 @@ async function main() {
   const yesMint = client.yesMint(market), noMint = client.noMint(market);
   const endTs = Math.floor(Date.now() / 1000) + 3 * 86400;
   const r = reservesAt(50_000_000, 0.62);
-  const state = { resolved: false, yesBal: 0n, colBal: 100_000_000n, simRuntimeError: false };
+  const state = { resolved: false, winner: 1, yesBal: 0n, colBal: 100_000_000n, simRuntimeError: false };
   const SIM_OUT = 15_123_456n;
 
   async function marketData(): Promise<string> {
@@ -57,7 +57,7 @@ async function main() {
       authority, marketId: new BN(onchainId.toString()), collateralMint: MINT, yesMint, noMint, vault: client.marketVault(market),
       startTs: new BN(endTs - 7 * 86400), endTs: new BN(endTs), lZero: fx(1000), reserveYes: fx(r.yes), reserveNo: fx(r.no),
       lastAccrualTs: new BN(endTs - 86400), cumYesPerShare: new BN(0), cumNoPerShare: new BN(0), totalYesDistributed: new BN(0),
-      totalNoDistributed: new BN(0), totalLpShares: fx(50_000_000), resolved: state.resolved, winningSide: state.resolved ? 1 : 0,
+      totalNoDistributed: new BN(0), totalLpShares: fx(50_000_000), resolved: state.resolved, winningSide: state.resolved ? state.winner : 0,
       bump: 255, name, initialPriceBps: 5000, group: PublicKey.default, unclaimedExcessYes: new BN(0), unclaimedExcessNo: new BN(0),
     });
     return Buffer.from(data).toString("base64");
@@ -273,6 +273,18 @@ async function main() {
     ok("trading disabled after resolution", await page.getByText("Trading is closed. This market is resolved.").isVisible());
     ok("header shows the resolved outcome", await page.getByText("YES won", { exact: true }).isVisible());
     await page.screenshot({ path: `${OUT}/claim.png`, fullPage: true });
+
+    // Same position, but NO won: the YES shares are worth nothing, and the page says so plainly.
+    state.winner = 2;
+    await prisma.market.update({ where: { id: ch.market!.id }, data: { winningOutcome: 2 } });
+    await prisma.challenge.update({ where: { id: ch.id }, data: { outcome: "NO" } });
+    await page.goto(`${B}/markets/${ch.slug}`);
+    await page.getByRole("button", { name: /Select Wallet/i }).first().click().catch(() => {});
+    await page.getByRole("button", { name: /E2E Wallet/ }).click().catch(() => {});
+    await page.getByRole("button", { name: /Close position \(remove worthless YES shares\)/ }).waitFor({ timeout: 15000 });
+    ok("a loss is explained: shares worth 0, nothing paid out", await page.getByText("Your YES shares are worth 0 because NO won. Closing the position only removes them from your wallet; nothing is paid out.").isVisible());
+    ok("no claim amount is offered after a loss", (await page.getByRole("button", { name: /^Claim / }).count()) === 0);
+    await page.screenshot({ path: `${OUT}/loss.png`, fullPage: true });
     ok("no client-side errors", errors.length === 0, errors.join(" | "));
   } finally {
     await browser.close();
