@@ -26,6 +26,18 @@ export class FakeGateway implements MarketGateway {
     this.markets.set(address, { address, resolved: false, winningSide: null, endTs: Math.floor(p.endTs.getTime() / 1000), hasLiquidity: false, yesPrice: NaN, reserveYes: 0, reserveNo: 0, lEff: 0, poolValue: 0 });
     return { address, signature: sig };
   }
+  /** Creator-paid creation: remembers what was prepared; `landPrepared` plays the creator's wallet sending it. */
+  prepared: { onchainId: bigint; payer: string; endTs: Date }[] = [];
+  async prepareCreatorPaidMarket(p: { onchainId: bigint; endTs: Date; name: string; initialPriceBps: number; payer: string }) {
+    this.prepared.push({ onchainId: p.onchainId, payer: p.payer, endTs: p.endTs });
+    return { transaction: Buffer.from(JSON.stringify({ id: p.onchainId.toString(), payer: p.payer })).toString("base64"), costLamports: 19_321_280, lastValidBlockHeight: 1000 };
+  }
+  landPrepared(onchainId: bigint) {
+    const p = this.prepared.find((x) => x.onchainId === onchainId)!;
+    const address = this.marketAddressFor(onchainId);
+    this.markets.set(address, { address, resolved: false, winningSide: null, endTs: Math.floor(p.endTs.getTime() / 1000), hasLiquidity: false, yesPrice: NaN, reserveYes: 0, reserveNo: 0, lEff: 0, poolValue: 0 });
+    return `CreatorSig${onchainId}`.padEnd(88, "1");
+  }
   async resolveBinaryMarket(p: { address: string; side: "YES" | "NO" }, onSigned: (s: string) => Promise<void>) {
     const m = this.markets.get(p.address);
     if (!m) throw new Error("market not found on-chain");

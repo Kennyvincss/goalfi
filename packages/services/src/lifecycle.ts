@@ -3,6 +3,7 @@ import { link, type ServiceContext } from "./context";
 import { announceToCommunity, notify } from "./notifications";
 import { endedPost } from "./telegram-posts";
 import { retireOtherNetworkMarkets } from "./network-switch";
+import { syncCreatedMarkets } from "./challenges";
 import { reconcileResolutions } from "./resolution";
 import { applyReviewDeadlines, autoSettleTick, reviewDeadlineReminders } from "./settlement";
 import { reconcilePendingTransactions, snapshotMarket } from "./transactions";
@@ -75,6 +76,8 @@ export async function chainTick(ctx: ServiceContext, opts: { snapshotEveryMins?:
   // Auto-settlement runs even without chain access: challenges without a market settle off-chain.
   // After a network switch, close the old network's markets before anything tries to use them.
   const retired = await retireOtherNetworkMarkets(ctx).catch((e) => { console.error("[network switch]", e); return 0; });
+  // Markets a creator created from their wallet whose confirmation never reached GoalFi.
+  const created = await syncCreatedMarkets(ctx).catch((e) => { console.error("[market sync]", e); return 0; });
   const autoSettle = await autoSettleTick(ctx);
   if (!ctx.gateway) return { reconciled: 0, resolutions: 0, snapshots: 0, autoSettle };
   const reconciled = await reconcilePendingTransactions(ctx);
@@ -87,5 +90,5 @@ export async function chainTick(ctx: ServiceContext, opts: { snapshotEveryMins?:
     if (ctx.now().getTime() - last < every) continue;
     if (await snapshotMarket(ctx, m.id).catch(() => null)) snapshots++;
   }
-  return { reconciled, resolutions, snapshots, autoSettle, retired };
+  return { reconciled, resolutions, snapshots, autoSettle, retired, created };
 }

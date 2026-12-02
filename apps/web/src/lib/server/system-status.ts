@@ -69,9 +69,10 @@ export async function systemStatus(): Promise<Check[]> {
         try {
           const sol = (await withTimeout(makeConnection(chainConfigFromEnv(env)).getBalance(kp.publicKey))) / 1e9;
           checks.push(
-            sol >= 0.5
-              ? { area: "Market key", status: "ok", detail: `${addr} has ${sol.toFixed(3)} SOL` }
-              : { area: "Market key", status: sol > 0.05 ? "warn" : "error", detail: `${addr} has only ${sol.toFixed(3)} SOL; creating markets costs SOL for account rent`, fix: (env.GOALFI_CLUSTER ?? "devnet").trim() === "mainnet-beta" ? `Send real SOL to ${addr} (0.5 SOL covers many markets).` : `Get free devnet SOL for ${addr} at https://faucet.solana.com` },
+            // Creator-paid setup: the key only pays settlement fees (tiny), so far less SOL is needed.
+            sol >= (services().creatorPaysMarketSetup ? 0.02 : 0.5)
+              ? { area: "Market key", status: "ok", detail: `${addr} has ${sol.toFixed(3)} SOL${services().creatorPaysMarketSetup ? " (creators pay market setup; this only pays settlement fees)" : ""}` }
+              : { area: "Market key", status: sol > (services().creatorPaysMarketSetup ? 0.005 : 0.05) ? "warn" : "error", detail: `${addr} has only ${sol.toFixed(3)} SOL; ${services().creatorPaysMarketSetup ? "settling markets needs a little SOL for fees" : "creating markets costs SOL for account rent"}`, fix: (env.GOALFI_CLUSTER ?? "devnet").trim() === "mainnet-beta" ? `Send real SOL to ${addr} (0.5 SOL covers many markets).` : `Get free devnet SOL for ${addr} at https://faucet.solana.com` },
           );
         } catch (e) {
           checks.push({ area: "Market key", status: "warn", detail: `${addr}: couldn't read balance (${(e as Error).message})`, fix: "If this persists, the Solana RPC may be down or rate-limited." });

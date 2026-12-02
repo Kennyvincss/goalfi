@@ -2,7 +2,7 @@
 
 import { NETWORK } from "@/lib/network";
 import { useMemo, useState } from "react";
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, Transaction } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletButton } from "@/components/wallet/wallet-button";
 import { buildDepositLiquidityTx, PmAmmClient, preflightTransaction } from "@goalfi/chain/browser";
@@ -28,7 +28,12 @@ interface Props {
   linkedWallet: string | null;
   /** Set while the emergency stop is on: funding and retries are paused. */
   pausedReason?: string | null;
+  /** The creator pays the market's one-off setup cost from their wallet (GoalFi's key still creates it). */
+  creatorPays?: boolean;
 }
+
+const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+const sol = (lamports: number) => (lamports / 1e9).toLocaleString("en-US", { maximumFractionDigits: 4 });
 
 /** Shown while a challenge's market is being created or waiting for initial liquidity. */
 export function MarketSetupPanel(p: Props) {
@@ -42,6 +47,59 @@ export function MarketSetupPanel(p: Props) {
   const [amount, setAmount] = useState(remaining);
   const client = useMemo(() => PmAmmClient.readOnly(connection, new PublicKey(p.programId), new PublicKey(p.collateralMint)), [connection, p.programId, p.collateralMint]);
   const walletMatches = wallet.publicKey && p.linkedWallet === wallet.publicKey.toBase58();
+  const [prepared, setPrepared] = useState<{ transaction: string; costLamports: number; lastValidBlockHeight: number } | null>(null);
+
+  /** Creator-paid setup, step 1: get a transaction from GoalFi (already signed by its key) and show the cost. */
+  async function prepare() {
+    setError(null);
+    setStage("Working out the cost…");
+    try {
+      const res = await fetch(`/api/challenges/${p.challengeId}/market/prepare`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return setError(data.error ?? "Couldn’t prepare the market. Try again in a moment.");
+      if (data.alreadyCreated) return void location.reload(); // already on Solana: GoalFi has recorded it
+      setPrepared({ transaction: data.transaction, costLamports: data.costLamports, lastValidBlockHeight: data.lastValidBlockHeight });
+    } finally {
+      setStage(null);
+    }
+  }
+
+  /** Step 2: the creator's wallet pays the setup cost and sends it; then GoalFi records the market. */
+  async function payAndCreate() {
+    if (!wallet.publicKey || !prepared) return;
+    setError(null);
+    try {
+      const tx = Transaction.from(fromBase64(prepared.transaction));
+      setStage("Checking your wallet…");
+      const have = await connection.getBalance(wallet.publicKey, "confirmed");
+      if (have < prepared.costLamports + 20_000)
+        return setError(`Setting up this market needs about ${sol(prepared.costLamports + 10_000)} SOL, and your wallet has ${sol(have)} SOL.`);
+      const problem = await preflightTransaction(connection, wallet.publicKey, tx, { network: NETWORK });
+      if (problem) return setError(problem);
+      setStage("Approve in your wallet…");
+      const signature = await wallet.sendTransaction(tx, connection);
+      setStage("Confirming on Solana…");
+      const conf = await connection.confirmTransaction({ signature, blockhash: tx.recentBlockhash!, lastValidBlockHeight: prepared.lastValidBlockHeight }, "confirmed");
+      if (conf.value.err) throw new Error(`Transaction failed on-chain: ${JSON.stringify(conf.value.err)}`);
+      setStage("Recording…");
+      for (let i = 0; i < 5; i++) {
+        const res = await fetch(`/api/challenges/${p.challengeId}/market/confirm`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ signature }) });
+        if (res.ok) break;
+        if (res.status !== 409 || i === 4) {
+          setError("The market was created, but GoalFi hasn’t seen it yet. It will appear within a minute; refresh then.");
+          break;
+        }
+        await new Promise((ok) => setTimeout(ok, 2000));
+      }
+      setPrepared(null);
+      location.reload();
+    } catch (e) {
+      setPrepared(null); // a fresh transaction is needed after most failures (e.g. it expired)
+      setError(friendlyError(e));
+    } finally {
+      setStage(null);
+    }
+  }
 
   async function fund() {
     if (!wallet.publicKey || !p.marketAddress) return;
@@ -73,6 +131,37 @@ export function MarketSetupPanel(p: Props) {
     } finally {
       setStage(null);
     }
+  }
+
+  if (p.status === "CREATING" && p.creatorPays && !p.lastError) {
+    return (
+      <div className="space-y-3 rounded-lg border p-5">
+        <h2 className="font-semibold">Set up the market on Solana</h2>
+        {p.pausedReason ? <p className="text-sm text-no" role="alert">Paused for an emergency: {p.pausedReason}</p>
+          : !p.isCreator ? <p className="text-sm text-muted-foreground">Waiting for the creator to set up the market.</p>
+          : (
+            <>
+              <p className="text-sm text-muted-foreground">
+                Creating a market on Solana needs a small one-off storage deposit, paid in SOL from your wallet. GoalFi’s key co-signs, so only GoalFi can
+                settle the market, according to the challenge’s rules. After this, you fund it with {p.collateralSymbol}.
+              </p>
+              <WalletButton style={{ height: 40, borderRadius: 8, fontSize: 14 }} />
+              {wallet.connected && !walletMatches && <p className="text-sm text-warning">Connect the wallet linked to your account ({p.linkedWallet ?? "none: link one in Settings"}).</p>}
+              {walletMatches && !prepared && <Button onClick={prepare} disabled={!!stage}>{stage ?? "Set up the market"}</Button>}
+              {walletMatches && prepared && (
+                <div className="space-y-2 rounded-md bg-muted p-3 text-sm">
+                  <p>Setup cost: <b>{sol(prepared.costLamports)} SOL</b>, plus a network fee of about 0.00001 SOL. It goes from your wallet; GoalFi doesn’t keep it, Solana holds it as the market’s storage deposit.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={payAndCreate} disabled={!!stage}>{stage ?? `Pay ${sol(prepared.costLamports)} SOL and create the market`}</Button>
+                    <Button variant="ghost" onClick={() => setPrepared(null)} disabled={!!stage}>Cancel</Button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        {error && <p className="text-sm text-no" role="alert">{error}</p>}
+      </div>
+    );
   }
 
   if (p.status === "CREATING") {

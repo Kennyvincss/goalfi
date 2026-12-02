@@ -217,12 +217,14 @@ function validateStep(step: number, f: FormState, verifierCount: number): Errors
 }
 
 export function ChallengeBuilder({
-  templates, categories, communities, collateralSymbol, marketsAvailable, apps, suggestion, liquidityCaps, initialTemplateId, picks = [],
+  templates, categories, communities, collateralSymbol, marketsAvailable, apps, suggestion, liquidityCaps, initialTemplateId, picks = [], creatorPaysSetup = false,
 }: {
   /** Per provider: configured on this server, and connected by this user. */
   apps: Record<string, { available: boolean; connected: boolean; telegram?: boolean }>;
   /** Max opening liquidity for this creator; null = no limit (platform admin). */
   liquidityCaps: { standard: number; easy: number } | null;
+  /** The creator pays the market's one-off on-chain setup cost in SOL. */
+  creatorPaysSetup?: boolean;
   /** Open with this template already applied (from the Ideas page). */
   initialTemplateId?: string | null;
   /** Suggestions from the creator's own connected data, shown first on the template step. */
@@ -662,7 +664,7 @@ export function ChallengeBuilder({
                     <input id="px" type="range" min={1} max={99} value={f.initialPricePct} onChange={(e) => set("initialPricePct", Number(e.target.value))} className="w-full accent-[var(--primary)]" />
                   </div>
                   <div className="space-y-1.5"><Label htmlFor="liq">Initial liquidity ({collateralSymbol})</Label><Input id="liq" type="number" min={1} value={f.initialLiquidityUsdc} onChange={(e) => set("initialLiquidityUsdc", Number(e.target.value))} />{field("initialLiquidityUsdc")}
-                    <p className="text-xs text-muted-foreground">You fund this from your own wallet after confirming. The market goes live once it’s funded. As the host you can’t trade on it yourself (neither can co-admins or verifiers).{liquidityCap !== null && ` Up to ${liquidityCap} ${collateralSymbol} for you right now; the limit grows with your reputation.`}</p></div>
+                    <p className="text-xs text-muted-foreground">You fund this from your own wallet after confirming{creatorPaysSetup ? ", after a small one-off setup cost in SOL (about 0.02 SOL) to create the market on Solana" : ""}. The market goes live once it’s funded. As the host you can’t trade on it yourself (neither can co-admins or verifiers).{liquidityCap !== null && ` Up to ${liquidityCap} ${collateralSymbol} for you right now; the limit grows with your reputation.`}</p></div>
                 </div>
                 <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
                   <li>Trading closes at the challenge end date; markets can run at most 30 days.</li>

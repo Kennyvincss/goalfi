@@ -45,6 +45,11 @@ export interface MarketGateway {
   /** YES / NO shares a wallet currently holds on a market (micro-units). */
   readHoldings(p: { owner: string; market: string }): Promise<{ yes: bigint; no: bigint }>;
   explorerTxUrl(signature: string): string;
+  /**
+   * Creator-paid creation: an authority-signed transaction in which `payer` reimburses the market's
+   * setup cost and pays the fee; the payer's wallet signs and sends it. Optional.
+   */
+  prepareCreatorPaidMarket?(p: { onchainId: bigint; endTs: Date; name: string; initialPriceBps: number; payer: string }): Promise<{ transaction: string; costLamports: number; lastValidBlockHeight: number }>;
   /** SOL balance of the market key (lamports), for low-balance alerts. Optional. */
   authorityLamports?(): Promise<number>;
 }

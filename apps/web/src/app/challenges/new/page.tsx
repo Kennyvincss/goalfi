@@ -61,6 +61,7 @@ export default async function NewChallenge({ searchParams }: { searchParams: Pro
           communities={communities.map((c) => ({ id: c.id, name: c.name }))}
           apps={apps}
           liquidityCaps={liquidityCaps}
+          creatorPaysSetup={!!services().creatorPaysMarketSetup}
           initialTemplateId={template ?? null}
           picks={picks}
           suggestion={suggestion}

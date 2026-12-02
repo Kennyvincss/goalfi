@@ -17,6 +17,11 @@ export interface ServiceContext {
    * Default 100; null turns the rule off.
    */
   overrideApprovalUsdc?: number | null;
+  /**
+   * When true, a challenge's creator pays the on-chain setup cost of its market from their own wallet
+   * (GoalFi's key still creates and owns it). When false (default), GoalFi's key pays.
+   */
+  creatorPaysMarketSetup?: boolean;
 }
 
 export interface Actor {
