@@ -38,6 +38,8 @@ export class FakeGateway implements MarketGateway {
     this.markets.set(address, { address, resolved: false, winningSide: null, endTs: Math.floor(p.endTs.getTime() / 1000), hasLiquidity: false, yesPrice: NaN, reserveYes: 0, reserveNo: 0, lEff: 0, poolValue: 0 });
     return `CreatorSig${onchainId}`.padEnd(88, "1");
   }
+  /** "preflight": the RPC refuses the signed tx (e.g. the key has no SOL). "dropped": sent but never lands. */
+  failResolve: "preflight" | "dropped" | null = null;
   async resolveBinaryMarket(p: { address: string; side: "YES" | "NO" }, onSigned: (s: string) => Promise<void>) {
     const m = this.markets.get(p.address);
     if (!m) throw new Error("market not found on-chain");
@@ -45,6 +47,9 @@ export class FakeGateway implements MarketGateway {
     if (this.clock().getTime() / 1000 < m.endTs) throw new Error("MarketNotExpired");
     const sig = `ResolveSig${p.address.slice(6)}`.padEnd(88, "1"); // unique per market
     await onSigned(sig);
+    if (this.failResolve === "preflight")
+      throw Object.assign(new Error("send failed: Simulation failed. \nMessage: Transaction simulation failed: Transaction results in an account (0) with insufficient funds for rent. \nLogs: \n[]. \nCatch the `SendTransactionError` and call `getLogs()` on it for full details."), { broadcast: false });
+    if (this.failResolve === "dropped") throw new Error("Transaction was not confirmed in 30.00 seconds");
     m.resolved = true;
     m.winningSide = p.side;
     return { signature: sig };

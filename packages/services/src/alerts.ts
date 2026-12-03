@@ -1,6 +1,7 @@
 import { link, type ServiceContext } from "./context";
 import { notify } from "./notifications";
 import type { Fetch } from "./accounts/http";
+import { plainChainError } from "./chain-errors";
 
 /**
  * Alerts for platform admins: an in-app notification (which the Telegram bot also delivers to admins
@@ -79,7 +80,7 @@ export async function alertsTick(ctx: ServiceContext, cfg: AlertConfig, fetchImp
   for (const id of new Set(failed.map((f) => f.entityId))) {
     const c = await ctx.db.challenge.findUnique({ where: { id }, select: { title: true, slug: true, status: true } });
     if (!c || c.status === "RESOLVED") continue;
-    const err = (failed.find((f) => f.entityId === id)?.metadata as { error?: string } | null)?.error ?? "unknown error";
+    const err = plainChainError((failed.find((f) => f.entityId === id)?.metadata as { error?: string } | null)?.error ?? "unknown error", ctx.gateway?.authority);
     await send({ key: `AUTO_SETTLE_FAILED:${id}:${day}`, subject: "automatic settlement failed", message: `Automatic settlement failed for “${c.title}”: ${err}`, path: `/challenges/${c.slug}` });
   }
 
@@ -89,7 +90,7 @@ export async function alertsTick(ctx: ServiceContext, cfg: AlertConfig, fetchImp
     select: { id: true, lastError: true, challenge: { select: { title: true, slug: true } } },
   });
   for (const m of stuck)
-    await send({ key: `STUCK_RESOLVING:${m.id}`, subject: "market stuck resolving", message: `The market for “${m.challenge.title}” has been resolving for over 30 minutes${m.lastError ? ` (${m.lastError.slice(0, 200)})` : ""}. Check the transaction on Solscan.`, path: `/challenges/${m.challenge.slug}` });
+    await send({ key: `STUCK_RESOLVING:${m.id}`, subject: "market stuck resolving", message: `The market for “${m.challenge.title}” has been resolving for over 30 minutes${m.lastError ? `: ${plainChainError(m.lastError, ctx.gateway?.authority)}` : ". Check the transaction on Solscan."}`, path: `/challenges/${m.challenge.slug}` });
 
   // Creating a market on-chain failed and nobody retried successfully.
   const notCreated = await ctx.db.market.findMany({
@@ -97,7 +98,7 @@ export async function alertsTick(ctx: ServiceContext, cfg: AlertConfig, fetchImp
     select: { id: true, lastError: true, challenge: { select: { title: true, slug: true } } },
   });
   for (const m of notCreated)
-    await send({ key: `MARKET_CREATE_FAILED:${m.id}`, subject: "market creation failed", message: `Creating the market for “${m.challenge.title}” failed: ${m.lastError!.slice(0, 200)}`, path: `/challenges/${m.challenge.slug}` });
+    await send({ key: `MARKET_CREATE_FAILED:${m.id}`, subject: "market creation failed", message: `Creating the market for “${m.challenge.title}” failed: ${plainChainError(m.lastError!, ctx.gateway?.authority)}`, path: `/challenges/${m.challenge.slug}` });
 
   // The market key is running out of SOL.
   if (ctx.gateway?.authorityLamports) {

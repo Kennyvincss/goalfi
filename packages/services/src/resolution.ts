@@ -1,4 +1,5 @@
 import { award, usesAppMetric, evaluateResolution, resolutionAwards, SuccessRuleSchema, verifierAwards, type ResolutionReport } from "@goalfi/core";
+import { plainChainError } from "./chain-errors";
 import { z } from "zod";
 import { requireView } from "./authz";
 import { link, overrideApprovalUsdc, type Actor, type ServiceContext } from "./context";
@@ -127,24 +128,26 @@ export async function executeResolution(
       await ctx.db.challenge.update({ where: { id: c.id }, data: { status: "IN_REVIEW" } });
       throw new ServiceError(503, "Market resolution is not configured on this server");
     }
-    await ctx.db.market.update({ where: { id: m.id }, data: { status: "RESOLVING", winningOutcome: outcome === "YES" ? 1 : 2 } });
+    await ctx.db.market.update({ where: { id: m.id }, data: { status: "RESOLVING", winningOutcome: outcome === "YES" ? 1 : 2, updatedAt: ctx.now() } });
     try {
       const res = await gw.resolveBinaryMarket({ address: m.marketAddress, side: outcome }, async (sig) => {
         await ctx.db.market.update({ where: { id: m.id }, data: { resolutionSignature: sig } });
       });
       if (res.signature) await ctx.db.market.update({ where: { id: m.id }, data: { resolutionSignature: res.signature } });
     } catch (err) {
-      const msg = (err as Error).message.slice(0, 500);
-      const sent = (await ctx.db.market.findUnique({ where: { id: m.id } }))?.resolutionSignature;
-      if (!sent) {
+      const msg = plainChainError((err as Error).message, gw.authority);
+      const signed = (await ctx.db.market.findUnique({ where: { id: m.id } }))?.resolutionSignature;
+      // Rejected by the RPC before broadcast (e.g. the market key has no SOL): it can never land.
+      const neverSent = !signed || (err as { broadcast?: boolean }).broadcast === false;
+      if (neverSent) {
         // Nothing was broadcast: roll back so it can be retried.
-        await ctx.db.market.update({ where: { id: m.id }, data: { status: "CLOSED", winningOutcome: null, lastError: msg } });
+        await ctx.db.market.update({ where: { id: m.id }, data: { status: "CLOSED", winningOutcome: null, resolutionSignature: null, lastError: msg } });
         await ctx.db.challenge.update({ where: { id: c.id }, data: { status: "IN_REVIEW" } });
       } else {
         // Broadcast but unconfirmed: stay RESOLVING; the reconciler checks chain state.
-        await ctx.db.market.update({ where: { id: m.id }, data: { lastError: msg } });
+        await ctx.db.market.update({ where: { id: m.id }, data: { lastError: msg, updatedAt: ctx.now() } });
       }
-      throw new ServiceError(502, `On-chain resolution failed: ${msg}`);
+      throw new ServiceError(502, `Settling on Solana failed: ${msg}`);
     }
   }
   return finalizeResolution(ctx, c.id, outcome, resolverId);
@@ -239,7 +242,18 @@ export async function reconcileResolutions(ctx: ServiceContext): Promise<number>
       const resolver = started?.actorId ?? null; // null = settled automatically
       await finalizeResolution(ctx, m.challengeId, m.winningOutcome === 1 ? "YES" : "NO", resolver);
       done++;
+    } else if (state && !state.resolved && m.updatedAt.getTime() < ctx.now().getTime() - RESOLVE_GIVE_UP_MS) {
+      // Sent long enough ago that its blockhash has expired and it can no longer land: put it back
+      // so it settles again (manually or automatically) instead of staying "resolving" forever.
+      const back = await ctx.db.market.updateMany({ where: { id: m.id, status: "RESOLVING" }, data: { status: "CLOSED", winningOutcome: null, resolutionSignature: null } });
+      if (back.count === 1) {
+        await ctx.db.challenge.updateMany({ where: { id: m.challengeId, status: "RESOLVING" }, data: { status: "IN_REVIEW" } });
+        await audit(ctx.db, null, "challenge.resolve_rolled_back", "Challenge", m.challengeId, { signature: m.resolutionSignature, lastError: m.lastError });
+      }
     }
   }
   return done;
 }
+
+/** A resolution transaction's blockhash expires after about 90 seconds; after this it can't land. */
+const RESOLVE_GIVE_UP_MS = 5 * 60_000;

@@ -66,9 +66,17 @@ export class ChainTxError extends Error {
     message: string,
     readonly signature: string | null,
     readonly programError: { code: number; name: string; msg?: string } | null,
+    /** false = the RPC rejected it before broadcasting (e.g. failed simulation), so it can never land. */
+    readonly broadcast: boolean = true,
   ) {
     super(message);
   }
+}
+
+/** Errors the RPC returns when it refuses a transaction during preflight, i.e. nothing was broadcast. */
+export function isPreflightRejection(err: unknown): boolean {
+  const m = String((err as Error)?.message ?? err);
+  return /simulation failed|preflight|insufficient funds for (rent|fee)|no record of a prior credit|blockhash not found/i.test(m);
 }
 
 /**
@@ -89,7 +97,7 @@ export async function signSendConfirm(
   try {
     await connection.sendRawTransaction(tx.serialize(), { skipPreflight: false, preflightCommitment: "confirmed" });
   } catch (err) {
-    throw new ChainTxError(`send failed: ${(err as Error).message}`, signature, mapAnchorError(err));
+    throw new ChainTxError(`send failed: ${(err as Error).message}`, signature, mapAnchorError(err), !isPreflightRejection(err));
   }
   const res = await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
   if (res.value.err) throw new ChainTxError(`transaction failed: ${JSON.stringify(res.value.err)}`, signature, mapAnchorError(res.value.err));

@@ -8,12 +8,14 @@ import {
   joinChallenge,
   lifecycleTick,
   openDispute,
+  reconcileResolutions,
   resolveDispute,
   reviewEvidence,
   submitEvidence,
   type Actor,
 } from "../index";
 import { makeCtx, makeUser, resetDb } from "./helpers";
+import { plainChainError } from "../chain-errors";
 
 const DAY = 86_400_000, HOUR = 3_600_000;
 const png = (s: string) => ({ name: `${s}.png`, mimeType: "image/png", bytes: new TextEncoder().encode(`png-${s}`) });
@@ -106,6 +108,49 @@ describe("review deadline + automatic settlement", () => {
     const done = await prisma.challenge.findUniqueOrThrow({ where: { id: c.id } });
     expect(done.outcome).toBe("NO"); // 1 of 2 required participants → still NO, but the run now counts
     expect((await prisma.participant.findFirstOrThrow({ where: { challengeId: c.id, userId: p1.id } })).status).toBe("COMPLETED");
+  });
+
+  it("a settlement the RPC refuses (market key out of SOL) is rolled back, explained, and retried", async () => {
+    const c = await launch({ marketQuestion: "No SOL?" });
+    await joinChallenge(ctx, p1, c.id);
+    advance(3 * DAY + 7 * HOUR);
+    await lifecycleTick(ctx);
+    gateway.failResolve = "preflight";
+    expect(await autoSettleTick(ctx)).toMatchObject({ settled: 0, failed: 1 });
+    const after = await prisma.challenge.findUniqueOrThrow({ where: { id: c.id }, include: { market: true } });
+    // Not stuck "resolving": nothing was broadcast, so it's back to waiting for settlement.
+    expect(after.status).toBe("IN_REVIEW");
+    expect(after.market).toMatchObject({ status: "CLOSED", resolutionSignature: null });
+    expect(after.market!.lastError).toBe(`GoalFi's market key (${gateway.authority}) is out of SOL, so it can't pay the Solana network fee. Send it at least 0.05 SOL; settlement retries automatically.`);
+    gateway.failResolve = null; // the admin topped the key up
+    expect(await autoSettleTick(ctx)).toMatchObject({ settled: 1 });
+    expect((await prisma.challenge.findUniqueOrThrow({ where: { id: c.id } })).status).toBe("RESOLVED");
+  });
+
+  it("a settlement sent but never confirmed is put back after its blockhash expires", async () => {
+    const c = await launch({ marketQuestion: "Dropped?" });
+    advance(3 * DAY + 7 * HOUR);
+    await lifecycleTick(ctx);
+    gateway.failResolve = "dropped";
+    await autoSettleTick(ctx);
+    const stuck = await prisma.challenge.findUniqueOrThrow({ where: { id: c.id }, include: { market: true } });
+    expect(stuck.status).toBe("RESOLVING"); // might still land: wait
+    expect(await reconcileResolutions(ctx)).toBe(0);
+    expect((await prisma.challenge.findUniqueOrThrow({ where: { id: c.id } })).status).toBe("RESOLVING");
+    gateway.failResolve = null;
+    advance(6 * 60_000);
+    await prisma.market.update({ where: { id: stuck.market!.id }, data: { updatedAt: new Date(clock.now.getTime() - 6 * 60_000) } });
+    await reconcileResolutions(ctx);
+    const back = await prisma.challenge.findUniqueOrThrow({ where: { id: c.id }, include: { market: true } });
+    expect(back.status).toBe("IN_REVIEW");
+    expect(back.market).toMatchObject({ status: "CLOSED", resolutionSignature: null });
+    expect(await autoSettleTick(ctx)).toMatchObject({ settled: 1 });
+  });
+
+  it("plain-language chain errors", () => {
+    expect(plainChainError("send failed: Simulation failed. Message: x. Logs: []. Catch the `SendTransactionError` and call `getLogs()`")).toBe("send failed: Simulation failed. Message: x.");
+    expect(plainChainError("Attempt to debit an account but found no record of a prior credit.", "Key1")).toMatch(/^GoalFi's market key \(Key1\) is out of SOL/);
+    expect(plainChainError("429 Too Many Requests")).toMatch(/rate-limiting/);
   });
 
   it("challenges without auto-settle are left for the admin", async () => {
