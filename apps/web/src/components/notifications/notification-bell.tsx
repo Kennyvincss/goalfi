@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Bell, BellRing, X } from "lucide-react";
 import { chime, localHref, pushState, timeAgo } from "@/lib/push-client";
 
@@ -150,7 +151,8 @@ export function NotificationBell() {
         </div>
       )}
 
-      {toast && (
+      {/* Portalled to <body>: the header's backdrop blur would otherwise pin this "fixed" pop-up inside the header, over the bell. */}
+      {toast && createPortal(
         <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] items-start gap-3 rounded-lg border bg-card p-3 shadow-xl" data-testid="notification-toast">
           <BellRing className="mt-0.5 size-5 shrink-0 text-primary" />
           <button className="min-w-0 flex-1 text-left text-sm" onClick={() => openItem(toast)}>
@@ -158,7 +160,8 @@ export function NotificationBell() {
             <span className="block break-words text-muted-foreground">{toast.message}</span>
           </button>
           <button onClick={() => setToast(null)} aria-label="Dismiss" className="text-muted-foreground hover:text-foreground"><X className="size-4" /></button>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
