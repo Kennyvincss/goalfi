@@ -9,7 +9,7 @@ import { NotificationBell } from "./notifications/notification-bell";
 export async function SiteHeader() {
   const user = await getCurrentUser();
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur">
+    <header className="sticky top-0 z-40 border-b bg-[var(--panel)] backdrop-blur-xl lg:top-4 lg:rounded-t-2xl">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4">
         <Logo />
         <NavLinks />

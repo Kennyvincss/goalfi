@@ -1,47 +1,64 @@
 @import "tailwindcss";
 
 /* GoalFi design tokens. YES/NO colours are semantic and used only for outcomes. */
+/*
+ * Look: GoalFi floats on a lilac-to-orchid backdrop with glossy purple waves (public/brand/backdrop.svg).
+ * Pages sit on frosted "glass" panels over it. Colours are sampled from that artwork.
+ */
 :root {
-  /* Lavender canvas, white cards, GoalFi purple (matches the logo). */
-  --background: oklch(0.975 0.012 295);
-  --foreground: oklch(0.2 0.03 285);
-  --card: oklch(1 0 0);
+  --backdrop-image: url("/brand/backdrop.svg");
+  --backdrop-color: #f1defa;
+  --background: #f6e9fc;
+  --foreground: #2a1838;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
-  --muted: oklch(0.955 0.016 295);
-  --muted-foreground: oklch(0.52 0.03 285);
-  --border: oklch(0.92 0.015 295);
-  --input: oklch(0.9 0.018 295);
-  --primary: oklch(0.55 0.25 295); /* GoalFi purple */
-  --primary-foreground: oklch(0.99 0 0);
-  --accent: oklch(0.95 0.035 295);
-  --accent-foreground: oklch(0.42 0.2 295);
-  --sidebar: oklch(0.99 0.006 295);
+  --card-border: rgb(255 255 255 / 0.85);
+  --panel: rgb(255 255 255 / 0.66);
+  --panel-border: rgb(255 255 255 / 0.8);
+  --panel-shadow: 0 24px 60px -24px rgb(122 34 192 / 0.35);
+  --muted: #f4e8fb;
+  --muted-foreground: #64527a;
+  --border: #ead8f5;
+  --input: #e2cbf2;
+  --primary: #9437d6; /* orchid, from the artwork's deep wave */
+  --primary-foreground: #ffffff;
+  --accent: #f0dcfc;
+  --accent-foreground: #7a22c0;
+  --sidebar: rgb(255 255 255 / 0.55);
   --yes: oklch(0.62 0.16 155);
   --yes-soft: oklch(0.95 0.05 155);
   --no: oklch(0.6 0.2 18);
   --no-soft: oklch(0.96 0.03 18);
-  --warning: oklch(0.75 0.15 75);
-  --ring: oklch(0.55 0.25 295 / 0.4);
+  --warning: oklch(0.7 0.15 70);
+  --ring: rgb(148 55 214 / 0.45);
   --radius: 0.875rem;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: oklch(0.16 0.025 290);
-    --foreground: oklch(0.96 0.006 295);
-    --card: oklch(0.2 0.028 290);
-    --muted: oklch(0.24 0.03 290);
-    --muted-foreground: oklch(0.72 0.03 290);
-    --border: oklch(0.3 0.03 290);
-    --input: oklch(0.33 0.03 290);
-    --primary: oklch(0.68 0.21 295);
-    --accent: oklch(0.29 0.07 295);
-    --accent-foreground: oklch(0.88 0.08 295);
-    --sidebar: oklch(0.18 0.028 290);
+    --backdrop-image: url("/brand/backdrop-dark.svg");
+    --backdrop-color: #1c1029;
+    --background: #1a0f26;
+    --foreground: #f5ecfc;
+    --card: #24153a;
+    --card-border: rgb(255 255 255 / 0.08);
+    --panel: rgb(26 14 40 / 0.7);
+    --panel-border: rgb(255 255 255 / 0.09);
+    --panel-shadow: 0 24px 60px -24px rgb(0 0 0 / 0.6);
+    --muted: #2d1b45;
+    --muted-foreground: #bba6d0;
+    --border: #3a2557;
+    --input: #452d66;
+    --primary: #c07cf6;
+    --primary-foreground: #1a0b26;
+    --accent: #3a1f5c;
+    --accent-foreground: #e2c4fc;
+    --sidebar: rgb(30 16 46 / 0.6);
     --yes: oklch(0.72 0.16 155);
     --yes-soft: oklch(0.3 0.06 155);
     --no: oklch(0.7 0.18 18);
     --no-soft: oklch(0.3 0.06 18);
+    --ring: rgb(192 124 246 / 0.5);
   }
 }
 
@@ -50,6 +67,7 @@
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-card-border: var(--card-border);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
@@ -75,15 +93,42 @@
   border-color: var(--border);
 }
 
+html {
+  background-color: var(--backdrop-color);
+}
+
 body {
-  /* A soft purple glow at the top, like the brand artwork. */
-  background:
-    radial-gradient(1200px 500px at 0% -10%, oklch(0.9 0.06 295 / 0.55), transparent 70%),
-    radial-gradient(900px 400px at 100% -15%, oklch(0.92 0.05 320 / 0.4), transparent 70%),
-    var(--background);
-  background-attachment: fixed;
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  /* The backdrop stays put while pages scroll (a fixed layer, which also works on iPhone). */
+  body::before,
+  .backdrop-cap {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: var(--backdrop-image) center / cover no-repeat, var(--backdrop-color);
+    pointer-events: none;
+  }
+  body::before {
+    z-index: -1;
+  }
+  /* A strip of backdrop above the floating panel, so scrolled content never shows in the top gap. */
+  .backdrop-cap {
+    z-index: 25;
+    clip-path: inset(0 0 calc(100% - 1rem) 0);
+  }
+
+  /* Frosted glass, as in the artwork: the page panel, sidebar and top bars. */
+  .glass {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    box-shadow: var(--panel-shadow);
+    backdrop-filter: blur(40px) saturate(1.35);
+    -webkit-backdrop-filter: blur(40px) saturate(1.35);
+  }
 }
 
 :focus-visible {
@@ -93,4 +138,15 @@ body {
 
 .tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* Solana wallet button and pop-up: GoalFi orchid instead of the library's default purple. */
+.wallet-adapter-button-trigger {
+  background-color: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+  border-radius: 0.625rem !important;
+  box-shadow: 0 8px 20px -8px rgb(148 55 214 / 0.7);
+}
+.wallet-adapter-button-trigger:not([disabled]):hover {
+  filter: brightness(1.08);
 }

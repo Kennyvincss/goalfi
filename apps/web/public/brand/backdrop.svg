@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="1" y2="0.6"><stop offset="0" stop-color="#fdf3ff"/><stop offset="0.35" stop-color="#f1defa"/><stop offset="0.7" stop-color="#e3b6f8"/><stop offset="1" stop-color="#d690f6"/></linearGradient>
+<linearGradient id="b1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e6aefc"/><stop offset="0.5" stop-color="#d996f9"/><stop offset="1" stop-color="#e9b8fb"/></linearGradient>
+<linearGradient id="b2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#c46af6"/><stop offset="0.5" stop-color="#a94be4"/><stop offset="1" stop-color="#b65cf0"/></linearGradient>
+<linearGradient id="b3" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d585fb"/><stop offset="1" stop-color="#c271f4"/></linearGradient>
+<filter id="soft" x="-5%" y="-20%" width="110%" height="140%"><feGaussianBlur stdDeviation="7"/></filter>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="60"/></filter>
+</defs>
+<rect width="1600" height="1000" fill="url(#sky)"/>
+<ellipse cx="140" cy="60" rx="560" ry="300" fill="#ffffff" opacity=".6" filter="url(#glow)"/>
+<path d="M1330 0H1600V300Z" fill="#fff" opacity=".2"/>
+<path d="M0 540C420 515 900 560 1600 480V650C1020 700 520 660 0 690Z" fill="url(#b1)" opacity=".9" filter="url(#soft)"/>
+<path d="M0 600C500 588 1000 612 1600 556" fill="none" stroke="#ffffff" stroke-opacity=".5" stroke-width="7" filter="url(#soft)"/>
+<path d="M0 715C460 692 1000 735 1600 650V830C1010 890 500 850 0 875Z" fill="url(#b2)" filter="url(#soft)"/>
+<path d="M0 726C460 704 1000 746 1600 664" fill="none" stroke="#f3d4ff" stroke-opacity=".5" stroke-width="4"/>
+<path d="M0 870C520 850 1010 892 1600 812V1000H0Z" fill="url(#b3)"/>
+<path d="M0 884C520 866 1010 906 1600 828" fill="none" stroke="#f3d4ff" stroke-opacity=".5" stroke-width="3" filter="url(#soft)"/>
+</svg>
