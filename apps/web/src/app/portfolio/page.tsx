@@ -13,7 +13,22 @@ import { Positions, type PortfolioMarket } from "./positions";
 export const metadata = { title: "Portfolio" };
 export const dynamic = "force-dynamic";
 
-const KIND = (k: string) => k.replaceAll("_", " ").toLowerCase();
+const POOL_KIND: Record<string, string> = { VAULT_COMMIT: "stake", VAULT_CLAIM: "stake collected", VAULT_REFUND: "stake returned", VAULT_LAUNCH: "pool launched" };
+const KIND = (k: string) => POOL_KIND[k] ?? k.replaceAll("_", " ").toLowerCase();
+
+/** Where a stake stands, and what (if anything) its owner should do. */
+function stakeState(m: { status: string; winningOutcome: number | null; stakeSettledAt: Date | null }, side: 1 | 2, settledOut: boolean) {
+  if (settledOut) return { label: "Done", action: null };
+  switch (m.status) {
+    case "FUNDING": return { label: "Staking open", action: null };
+    case "FAILED": return { label: "Didn’t start: refund available", action: "Take back stake" };
+    case "OPEN": case "CLOSED": case "RESOLVING": return { label: "Market live, waiting for the result", action: null };
+    case "RESOLVED":
+      if (m.winningOutcome !== side) return { label: "Lost", action: null };
+      return m.stakeSettledAt ? { label: "Won", action: "Collect winnings" } : { label: "Won: settling…", action: null };
+    default: return { label: m.status.toLowerCase(), action: null };
+  }
+}
 
 export default async function Portfolio() {
   const user = await getCurrentUser();
@@ -31,7 +46,7 @@ export default async function Portfolio() {
   }
   const dep = PM_AMM_DEPLOYMENTS[PUBLIC_CLUSTER];
   const cluster = dep.dbCluster;
-  const [markets, positions, txs, realized] = await Promise.all([
+  const [markets, positions, txs, realized, stakeTxs] = await Promise.all([
     // Every GoalFi market on this cluster; the client derives YES/NO mints and matches them to wallet balances.
     prisma.market.findMany({
       where: { cluster, marketAddress: { not: null }, status: { in: ["AWAITING_LIQUIDITY", "OPEN", "CLOSED", "RESOLVING", "RESOLVED"] } },
@@ -51,7 +66,19 @@ export default async function Portfolio() {
       -- Sells store collateral received in outputAmount; claims and pair redemptions store it in amount.
       SELECT SUM(CASE WHEN "transaction_type" IN ('CLAIM_WINNINGS','REDEEM_PAIR') THEN "amount" ELSE COALESCE("outputAmount", 0) END)::bigint AS received
       FROM "transactions" WHERE "user_id" = ${user.id} AND "status" = 'CONFIRMED' AND "transaction_type" IN ('SELL_YES','SELL_NO','CLAIM_WINNINGS','REDEEM_PAIR')`,
+    // Stake pools this user staked in (GoalFi-recorded stakes, collections and refunds).
+    prisma.transaction.findMany({
+      where: { userId: user.id, status: "CONFIRMED", kind: { in: ["VAULT_COMMIT", "VAULT_CLAIM", "VAULT_REFUND"] }, market: { cluster } },
+      select: { kind: true, outcome: true, amount: true, market: { select: { id: true, status: true, winningOutcome: true, stakeSettledAt: true, challenge: { select: { slug: true, title: true } } } } },
+    }),
   ]);
+  const stakes = new Map<string, { m: NonNullable<(typeof stakeTxs)[number]["market"]>; yes: bigint; no: bigint; out: boolean }>();
+  for (const t of stakeTxs) {
+    if (!t.market) continue;
+    const s = stakes.get(t.market.id) ?? { m: t.market, yes: 0n, no: 0n, out: false };
+    if (t.kind === "VAULT_COMMIT") { if (t.outcome === 1) s.yes += t.amount; else s.no += t.amount; } else s.out = true;
+    stakes.set(t.market.id, s);
+  }
   const inv = (marketId: string, outcome: number) => positions.find((p) => p.marketId === marketId && p.outcome === outcome)?.amount ?? 0n;
   const pm: PortfolioMarket[] = markets.map((m) => ({
     id: m.id, address: m.marketAddress!, slug: m.challenge.slug, title: m.challenge.marketQuestion ?? m.challenge.title, status: m.status, authority: m.authority,
@@ -83,6 +110,31 @@ export default async function Portfolio() {
         </Card>
       </div>
 
+      {stakes.size > 0 && (
+        <Card>
+          <CardHeader><CardTitle>Stake pools</CardTitle></CardHeader>
+          <CardContent>
+            <ul className="divide-y text-sm">
+              {[...stakes.values()].map(({ m, yes, no, out }) => {
+                const side = yes >= no ? 1 : 2;
+                const st = stakeState(m, side, out);
+                return (
+                  <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <div>
+                      <Link className="font-medium hover:text-primary" href={`/challenges/${m.challenge.slug}`}>{m.challenge.title}</Link>
+                      <div className="text-xs text-muted-foreground tabular">
+                        {yes > 0n && <span className="text-yes">{formatUsd(yes)} on YES</span>}{yes > 0n && no > 0n && " · "}{no > 0n && <span className="text-no">{formatUsd(no)} on NO</span>} · {st.label}
+                      </div>
+                    </div>
+                    {st.action && <Button asChild size="sm"><Link href={`/challenges/${m.challenge.slug}`}>{st.action}</Link></Button>}
+                  </li>
+                );
+              })}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
       <Positions wallet={user.walletAddress} markets={pm} programId={dep.programId} collateralMint={dep.collateralMint} symbol={dep.collateralSymbol} cluster={cluster} />
 
       <Card>
@@ -100,7 +152,7 @@ export default async function Portfolio() {
                           {t.createdAt.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
                         </a>
                       </td>
-                      <td className="pr-3">{t.market ? <Link className="hover:text-primary" href={`/markets/${t.market.challenge.slug}`}>{t.market.challenge.title}</Link> : "—"}</td>
+                      <td className="pr-3">{t.market ? <Link className="hover:text-primary" href={`/${t.kind in POOL_KIND ? "challenges" : "markets"}/${t.market.challenge.slug}`}>{t.market.challenge.title}</Link> : "—"}</td>
                       <td className="pr-3">{KIND(t.kind)}</td>
                       <td className="pr-3">{t.status === "CONFIRMED" ? formatUsd(t.amount) : "—"}</td>
                       <td className="pr-3">{t.outputAmount !== null ? formatUsd(t.outputAmount) : "—"}</td>

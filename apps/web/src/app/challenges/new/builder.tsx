@@ -50,10 +50,12 @@ interface FormState {
   /** CONNECTED_APP: what is measured, and (for "N days" rules) what makes a day count. */
   appMetric: AppMetricId;
   dailyTarget: number;
-  marketType: "BINARY" | "NONE";
+  marketType: "BINARY" | "BET_VAULT" | "NONE";
   marketQuestion: string;
   initialPricePct: number;
   initialLiquidityUsdc: number;
+  /** Stake pool: hours staking stays open after the challenge is confirmed. */
+  stakeHours: number;
 }
 
 const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -70,7 +72,7 @@ function initialState(): FormState {
     evidenceReq: "", participationReq: "", startDate: toLocalInput(start), endDate: toLocalInput(end),
     verifiers: "", admins: "", requiredApprovals: 1, disputeWindowHours: 24, maxParticipants: "",
     hasReviewDeadline: true, reviewDeadlineHours: 48, autoSettle: true, verification: "MANUAL", appMetric: "steps", dailyTarget: 8000,
-    marketType: "BINARY", marketQuestion: "", initialPricePct: 50, initialLiquidityUsdc: 50,
+    marketType: "BINARY", marketQuestion: "", initialPricePct: 50, initialLiquidityUsdc: 50, stakeHours: 24,
   };
 }
 
@@ -154,13 +156,13 @@ const FIELD_STEP: Record<string, number> = {
   title: 1, description: 1, categorySlug: 1, communityId: 1, visibility: 1,
   rules: 2, successCriteria: 2, successRule: 2, unit: 2, amount: 2, evidenceReq: 2, app: 2, verification: 2,
   startDate: 3, endDate: 3, verifierUsernames: 3, reviewDeadlineHours: 3, requiredApprovals: 3, disputeWindowHours: 3, maxParticipants: 3, adminUsernames: 3,
-  marketQuestion: 4, market: 4, initialLiquidityUsdc: 4,
+  marketQuestion: 4, market: 4, initialLiquidityUsdc: 4, stakeHours: 4,
 };
 const FIELD_LABEL: Record<string, string> = {
   title: "Title", description: "Description", communityId: "Community", rules: "Rules", successCriteria: "Success criteria",
   successRule: "How success is measured", app: "What is measured", verification: "How progress is checked", unit: "Unit", amount: "Amount", evidenceReq: "Evidence requirements", startDate: "Start",
   endDate: "End", reviewDeadlineHours: "Review deadline", verifierUsernames: "Verifiers", requiredApprovals: "Approvals required", disputeWindowHours: "Dispute window",
-  marketQuestion: "Market question", market: "Market", initialLiquidityUsdc: "Initial liquidity",
+  marketQuestion: "Market question", market: "Market", initialLiquidityUsdc: "Initial liquidity", stakeHours: "Staking window",
 };
 const MAX_MARKET_DAYS = 30;
 
@@ -207,9 +209,14 @@ function validateStep(step: number, f: FormState, verifierCount: number): Errors
       e.reviewDeadlineHours = "Automatic settling needs a review deadline, so one missing review can’t block the result forever.";
     else if (verifierCount > 0 && f.requiredApprovals > verifierCount) e.requiredApprovals = `Can’t be more than your ${verifierCount} verifier${verifierCount === 1 ? "" : "s"}.`;
   }
-  if (step === 4 && f.marketType === "BINARY") {
+  if (step === 4 && f.marketType === "BET_VAULT") {
+    if (!(f.stakeHours >= 0.1 && f.stakeHours <= 168)) e.stakeHours = "Staking can stay open between 0.1 hours (6 minutes) and 168 hours (7 days).";
+    else if (Date.now() + f.stakeHours * 3_600_000 + 5 * 60_000 > new Date(f.endDate).getTime())
+      e.stakeHours = "Staking must close at least 5 minutes before the challenge ends: shorten it, or end the challenge later.";
+  }
+  if (step === 4 && f.marketType !== "NONE") {
     if (len(f.marketQuestion || f.title) < 4) e.marketQuestion = "Write the question people will bet on (at least 4 characters).";
-    if (!(f.initialLiquidityUsdc >= 1)) e.initialLiquidityUsdc = "Initial liquidity must be at least 1.";
+    if (f.marketType === "BINARY" && !(f.initialLiquidityUsdc >= 1)) e.initialLiquidityUsdc = "Initial liquidity must be at least 1.";
     const end = new Date(f.endDate).getTime();
     if (end > Date.now() + MAX_MARKET_DAYS * 86_400_000) e.market = `With a market, the challenge must end within ${MAX_MARKET_DAYS} days (a Predict pm-AMM limit). Go Back to “Schedule & verification” to shorten it, or choose “No market”.`;
   }
@@ -316,7 +323,9 @@ export function ChallengeBuilder({
     verification: f.verification,
     app: app ? { metric: f.appMetric, dailyTarget: f.ruleType === "daily_completion" ? f.dailyTarget : undefined } : undefined,
     verifierUsernames: appOnly ? [] : list(f.verifiers), adminUsernames: list(f.admins), marketQuestion: f.marketQuestion || f.title,
-    market: f.marketType === "NONE" ? { type: "NONE" } : { type: "BINARY", initialPriceBps: Math.round(f.initialPricePct * 100), initialLiquidityUsdc: f.initialLiquidityUsdc },
+    market: f.marketType === "NONE" ? { type: "NONE" }
+      : f.marketType === "BET_VAULT" ? { type: "BET_VAULT", stakeHours: f.stakeHours }
+      : { type: "BINARY", initialPriceBps: Math.round(f.initialPricePct * 100), initialLiquidityUsdc: f.initialLiquidityUsdc },
   });
 
   async function submit() {
@@ -586,7 +595,7 @@ export function ChallengeBuilder({
                 {!f.startNow && <Input id="start" type="datetime-local" aria-label="Start" value={f.startDate} onChange={(e) => set("startDate", e.target.value)} />}
                 {field("startDate") ?? hint(f.startNow ? "Live as soon as you publish it." : "Shown as “Upcoming” until then.")}
               </div>
-              <div className="space-y-1.5"><Label htmlFor="end">End (trading closes here)</Label><Input id="end" type="datetime-local" value={f.endDate} onChange={(e) => set("endDate", e.target.value)} />{field("endDate") ?? hint(f.marketType === "BINARY" ? `With a market: at most ${MAX_MARKET_DAYS} days from now.` : "")}</div>
+              <div className="space-y-1.5"><Label htmlFor="end">End (trading closes here)</Label><Input id="end" type="datetime-local" value={f.endDate} onChange={(e) => set("endDate", e.target.value)} />{field("endDate") ?? hint(f.marketType !== "NONE" ? `With a market: at most ${MAX_MARKET_DAYS} days from now.` : "")}</div>
             </div>
             )}
             {appOnly ? (
@@ -642,11 +651,15 @@ export function ChallengeBuilder({
         {step === 4 && (
           <div className="space-y-4">
             <h2 className="text-lg font-semibold">Prediction market</h2>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <button disabled={!marketsAvailable} onClick={() => set("marketType", "BINARY")} className={cn("rounded-lg border p-4 text-left disabled:opacity-50", f.marketType === "BINARY" && "border-primary ring-2 ring-primary/20")}>
                 <div className="font-medium">YES / NO market</div>
-                <div className="text-sm text-muted-foreground">A Predict pm-AMM market on Solana. Anyone can trade the outcome.</div>
+                <div className="text-sm text-muted-foreground">A Predict pm-AMM market on Solana. You fund its liquidity; anyone can trade the outcome.</div>
                 {!marketsAvailable && <div className="mt-1 text-xs text-warning">Market creation isn’t configured on this server.</div>}
+              </button>
+              <button disabled={!marketsAvailable} onClick={() => set("marketType", "BET_VAULT")} data-testid="market-stake-pool" className={cn("rounded-lg border p-4 text-left disabled:opacity-50", f.marketType === "BET_VAULT" && "border-primary ring-2 ring-primary/20")}>
+                <div className="font-medium">Stake pool</div>
+                <div className="text-sm text-muted-foreground">People stake YES or NO into a pot. When staking closes, the pot becomes the market’s liquidity. You fund nothing.</div>
               </button>
               <button onClick={() => set("marketType", "NONE")} className={cn("rounded-lg border p-4 text-left", f.marketType === "NONE" && "border-primary ring-2 ring-primary/20")}>
                 <div className="font-medium">No market</div>
@@ -654,7 +667,20 @@ export function ChallengeBuilder({
               </button>
             </div>
             {field("market")}
-            <p className="text-xs text-muted-foreground">Multi-outcome and community-funded (commitment vault) markets will be enabled after devnet verification.</p>
+            <p className="text-xs text-muted-foreground">Multi-outcome markets will be enabled after devnet verification.</p>
+            {f.marketType === "BET_VAULT" && (
+              <div className="space-y-4">
+                <div className="space-y-1.5"><Label htmlFor="q">Market question</Label><Input id="q" value={f.marketQuestion} onChange={(e) => set("marketQuestion", e.target.value)} placeholder={f.title ? `Will “${f.title}” succeed?` : "Will the community complete the challenge?"} />{field("marketQuestion") ?? hint("Leave empty to use the challenge title.")}</div>
+                <div className="space-y-1.5 sm:w-1/2"><Label htmlFor="stakeh">Staking stays open for (hours)</Label><Input id="stakeh" type="number" min={0.1} max={168} step="any" value={f.stakeHours} onChange={(e) => set("stakeHours", Number(e.target.value))} />{field("stakeHours") ?? hint("Counted from when you confirm the challenge. Up to 168 hours (7 days), and it must close before the challenge ends.")}</div>
+                <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+                  <li>Anyone stakes YES or NO (at least 1 {collateralSymbol}). The odds are simply how the stakes split.</li>
+                  <li>When staking closes, the pot opens a YES/NO market at those odds, and up to half of it becomes the market’s liquidity, so anyone can trade it until the challenge ends.</li>
+                  <li>After the result, the winning side splits the pot. Winners never get back less than they staked.</li>
+                  <li>If nobody stakes on one side, the market doesn’t start and everyone takes their stake back. The challenge still runs.</li>
+                  <li>You don’t deposit any {collateralSymbol}{creatorPaysSetup ? ", only a small one-off setup cost in SOL (about 0.03 SOL) that also covers launching the market" : ""}. As the host you can’t stake yourself (neither can co-admins or verifiers), and participants can only stake YES.</li>
+                </ul>
+              </div>
+            )}
             {f.marketType === "BINARY" && (
               <div className="space-y-4">
                 <div className="space-y-1.5"><Label htmlFor="q">Market question</Label><Input id="q" value={f.marketQuestion} onChange={(e) => set("marketQuestion", e.target.value)} placeholder={f.title ? `Will “${f.title}” succeed?` : "Will the community complete the challenge?"} />{field("marketQuestion") ?? hint("Leave empty to use the challenge title.")}</div>
@@ -686,7 +712,7 @@ export function ChallengeBuilder({
               <dt className="text-muted-foreground">Success</dt><dd>{f.successCriteria || "—"}</dd>
               <dt className="text-muted-foreground">Verification</dt><dd>{app ? `${appOnly ? "Automatic" : "Watch or proof"}: ${metric.label.toLowerCase()} from ${sourcesOf(f.appMetric)}${f.ruleType === "daily_completion" ? ` (a day counts ${metric.better === "lower" ? "if you " : "at "}${describeDailyTarget(metric, f.dailyTarget)})` : ""}${appOnly ? "" : `; uploads checked by ${f.requiredApprovals} of ${verifierCount} verifiers`}` : `${f.requiredApprovals} of ${verifierCount} verifiers`} · {f.disputeWindowHours}h disputes</dd>
               <dt className="text-muted-foreground">Settlement</dt><dd>{f.autoSettle ? "Automatic" : "Admin confirms"}{appOnly ? " · after late data syncs (2h after the end)" : f.hasReviewDeadline ? ` · review deadline ${f.reviewDeadlineHours}h after the end (unreviewed = rejected)` : " · no review deadline"}</dd>
-              <dt className="text-muted-foreground">Market</dt><dd>{f.marketType === "NONE" ? "None" : `YES/NO opening at ${f.initialPricePct}% with ${f.initialLiquidityUsdc} ${collateralSymbol}`}</dd>
+              <dt className="text-muted-foreground">Market</dt><dd>{f.marketType === "NONE" ? "None" : f.marketType === "BET_VAULT" ? `Stake pool: staking open for ${f.stakeHours} hour${f.stakeHours === 1 ? "" : "s"}, then the pot becomes the market` : `YES/NO opening at ${f.initialPricePct}% with ${f.initialLiquidityUsdc} ${collateralSymbol}`}</dd>
             </dl>
             {error && (
               <div className="rounded-md bg-no-soft px-3 py-2 text-sm text-no" role="alert">

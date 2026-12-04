@@ -100,6 +100,12 @@ const FRIENDLY: Record<string, string> = {
   MarketNotResolved: "This market hasn't been resolved yet.",
   InsufficientBalance: "Insufficient token balance.",
   InsufficientLiquidity: "Not enough liquidity or balance for this trade.",
+  CommitPhaseClosed: "Staking for this pool has closed.",
+  CommitTooSmall: "The smallest stake is 1.",
+  AlreadyClaimed: "You already collected this stake.",
+  NoCommitFunds: "This wallet has nothing to collect from this pool.",
+  BetVaultNotSettled: "The pool isn't settled yet. Try again in a few minutes.",
+  RefundNotAvailable: "Refunds aren't available for this pool: it launched its market.",
 };
 
 export function friendlyError(e: unknown): string {

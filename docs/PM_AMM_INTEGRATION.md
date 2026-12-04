@@ -143,3 +143,30 @@ peer: @solana/spl-token ^0.4.14
 3. On confirmation, address and signature are stored. On crash or timeout, the reconciler
    checks the PDA account state (`fetchMarket`: exists / `resolved` + `winningSide`).
    That is idempotent, so double-creation or double-resolution is impossible.
+
+## 7. Stake pools (bet vaults)
+
+A challenge's market can be a **stake pool** (`MarketType.BET_VAULT`, SDK "Bet Vault v2") instead of a
+creator-funded YES/NO market. Nobody funds liquidity up front:
+
+1. **Open.** On confirm, GoalFi's key signs `initialize_bet_vault` (authority **and** resolver = GoalFi's key,
+   `lp_bps` 5000, `min_total` 2 units, `void_grace` 14 days, no allowlist). With creator-paid setup the creator's
+   wallet sends it and reimburses the pool's rent plus an estimate of the launch rent (measured by simulating a
+   throwaway `initialize_market` + the LP position's rent). The challenge is published at once. Market status `FUNDING`.
+2. **Stake.** Anyone's wallet signs `bet_commit` (≥ 1 unit) until `commit_end_ts`. GoalFi records `VAULT_COMMIT`
+   (side checked against the wallet's on-chain `BetPosition`). Hosts and verifiers may not stake; a participant's NO
+   stake counts as betting against themselves (same rules as trading).
+3. **Launch or refund.** The scheduler (`stakePoolTick`) calls `launch_bet_vault` after staking closes (GoalFi's key
+   pays the new market's rent). The pool PDA becomes the market's authority, so `Market.authority` = pool address
+   and the normal trade screen works. If a side is empty or the odds fall outside 1–99%, the market is marked
+   `FAILED` and stakers use `refund_bet` (1:1).
+4. **Settle.** `executeResolution` sends `resolve_bet_vault` then `settle_bet_vault`; a settle that fails is retried by
+   the scheduler. Winners use `claim_bet` (`pool × stake / winning_total`). If GoalFi never settles, anyone can
+   `void_bet_vault` 14 days after the market closes and `claim_bet` then refunds every stake pro-rata.
+
+**[VERIFY ON DEVNET]** The flow is covered by service tests against an in-memory gateway that mirrors the
+program's documented rules. It has not yet been run against the deployed program. Before enabling on mainnet, run
+initialize → commit both sides → launch → resolve → settle → claim, and a one-sided refund, on devnet. In particular, confirm:
+- `market_end_ts` = `commit_end_ts + market_duration`;
+- the launch-rent estimate covers `launch_bet_vault`;
+- `resolve_bet_vault` and `settle_bet_vault` succeed from the authority key.
