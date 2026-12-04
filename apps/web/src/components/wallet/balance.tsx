@@ -15,7 +15,7 @@ export function CollateralBalance({ owner, mint, symbol }: { owner: string; mint
     connection
       .getTokenAccountBalance(ata, "confirmed")
       .then((b) => live && setState({ v: b.value.uiAmountString ?? "0" }))
-      .catch((e: Error) => live && setState(/could not find account|Invalid param/i.test(e.message) ? { v: "0" } : { err: "Could not reach Solana RPC" }));
+      .catch((e: Error) => live && setState(/could not find account|Invalid param/i.test(e.message) ? { v: "0" } : { err: "—" }));
     return () => { live = false; };
   }, [connection, owner, mint]);
   if (state.err) return <span className="text-sm text-muted-foreground">{state.err}</span>;

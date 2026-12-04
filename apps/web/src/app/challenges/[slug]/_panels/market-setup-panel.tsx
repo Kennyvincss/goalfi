@@ -210,7 +210,7 @@ export function MarketSetupPanel(p: Props) {
               <Button onClick={fund} disabled={!!stage || busy || amount <= 0}>{stage ?? `Deposit ${p.collateralSymbol}`}</Button>
             </div>
           )}
-          <p className="text-xs text-muted-foreground">Deposits go straight into the pm-AMM pool via the official SDK. You receive LP shares and can withdraw remaining liquidity later.</p>
+          <p className="text-xs text-muted-foreground">Your deposit becomes the market’s liquidity. You can take back what’s left after the market ends.</p>
         </div>
       ) : <p className="text-sm text-muted-foreground">Waiting for the creator to fund the market.</p>}
       {error && <p className="text-sm text-no" role="alert">{error}</p>}

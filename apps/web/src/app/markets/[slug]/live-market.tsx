@@ -39,7 +39,6 @@ interface LiveState {
   keys: MarketKeys;
   view: MarketView | null;
   holdings: Holdings | null;
-  rpcError: string | null;
   loaded: boolean;
   refresh: () => Promise<void>;
   /** Connected wallet is the one linked to the GoalFi account (required for trades to be credited). */
@@ -66,17 +65,16 @@ export function LiveMarketProvider({ cfg, children }: { cfg: MarketCfg; children
   const keys = useMemo<MarketKeys>(() => ({ market: new PublicKey(cfg.marketAddress), authority: new PublicKey(cfg.authority), collateralMint: new PublicKey(cfg.collateralMint) }), [cfg.marketAddress, cfg.authority, cfg.collateralMint]);
   const [view, setView] = useState<MarketView | null>(null);
   const [holdings, setHoldings] = useState<Holdings | null>(null);
-  const [rpcError, setRpcError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
       const [v, h] = await Promise.all([fetchMarketView(client, keys.market), publicKey ? readHoldings(client, keys, publicKey) : Promise.resolve(null)]);
-      setView(v);
+      if (v) setView(v);
       setHoldings(h);
-      setRpcError(v ? null : "Market account not found on-chain");
-    } catch {
-      setRpcError("Could not reach the Solana RPC. Live prices and trading are unavailable right now.");
+    } catch (e) {
+      // Network hiccup: keep showing what we had and try again on the next poll.
+      console.warn("[market] live refresh failed", e);
     } finally {
       setLoaded(true);
     }
@@ -89,7 +87,7 @@ export function LiveMarketProvider({ cfg, children }: { cfg: MarketCfg; children
   }, [refresh]);
 
   const walletOk = !!publicKey && publicKey.toBase58() === cfg.linkedWallet;
-  return <Ctx.Provider value={{ cfg, client, keys, view, holdings, rpcError, loaded, refresh, walletOk }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ cfg, client, keys, view, holdings, loaded, refresh, walletOk }}>{children}</Ctx.Provider>;
 }
 
 const FRIENDLY: Record<string, string> = {
@@ -116,11 +114,15 @@ export function friendlyError(e: unknown): string {
   const msg = [(e as Error)?.message, inner].filter(Boolean).join(" ") || String(e);
   if (/User rejected|rejected the request|cancel/i.test(msg)) return "You cancelled the transaction in your wallet.";
   if (/insufficient lamports|insufficient funds for fee|no record of a prior credit/i.test(msg)) return `Your wallet is short of SOL. ${solHelp(NETWORK)}`;
+  if (/Failed to fetch|fetch failed|NetworkError|Network request failed|failed to get|ECONNRESET|ETIMEDOUT|timed out|\b(429|502|503|504)\b/i.test(msg))
+    return "Couldn't connect right now. Check your internet connection and try again.";
   if (/Unexpected error|simulation failed/i.test(msg))
     return IS_MAINNET
       ? "Your wallet refused the transaction. Check that Phantom is on Solana mainnet (Testnet Mode off) and that you have a little SOL for fees and enough USDC."
       : "Your wallet refused the transaction. Check that Phantom is on Devnet (Settings → Developer Settings → Testnet Mode → Solana Devnet) and that you have devnet SOL and enough test USDC.";
-  return msg.length > 200 ? msg.slice(0, 200) + "…" : msg;
+  // Never show raw developer output (stack traces, addresses, JSON) to people.
+  if (msg.length > 160 || /Error:|[{}]|0x[0-9a-f]+|[1-9A-HJ-NP-Za-km-z]{32,44}/.test(msg)) return "Something went wrong. Please try again.";
+  return msg;
 }
 
 export type TxKind = "BUY_YES" | "BUY_NO" | "SELL_YES" | "SELL_NO" | "CLAIM_WINNINGS" | "REDEEM_PAIR";

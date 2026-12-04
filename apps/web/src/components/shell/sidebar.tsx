@@ -53,7 +53,7 @@ export interface SidebarProps {
   onClose?: () => void;
 }
 
-export function Sidebar({ username, displayName, reputation, isAdmin, network, open = false, onClose }: SidebarProps) {
+export function Sidebar({ username, displayName, reputation, isAdmin, open = false, onClose }: SidebarProps) {
   const pathname = usePathname();
   const sections = isAdmin ? [...SECTIONS.slice(0, 2), { ...SECTIONS[2]!, items: [...SECTIONS[2]!.items, { href: "/admin", label: "Admin", icon: ShieldCheck }] }] : SECTIONS;
   return (
@@ -108,10 +108,6 @@ export function Sidebar({ username, displayName, reputation, isAdmin, network, o
         </nav>
 
         <div className="space-y-3 border-t p-4">
-          <div className={cn("rounded-xl px-3 py-2 text-xs", network === "mainnet-beta" ? "bg-accent text-accent-foreground" : "bg-warning/15 text-foreground")}>
-            <div className="font-semibold">{network === "mainnet-beta" ? "Solana mainnet" : "Solana devnet"}</div>
-            <div className="text-muted-foreground">{network === "mainnet-beta" ? "Real USDC. Trade responsibly." : "Test tokens, no real money."}</div>
-          </div>
           <Link href={`/profile/${username}`} onClick={onClose} className="flex items-center gap-3 rounded-xl p-1.5 hover:bg-muted">
             <span className="grid size-9 place-items-center rounded-full bg-gradient-to-br from-primary to-fuchsia-500 text-sm font-semibold text-white">
               {(displayName ?? username).slice(0, 1).toUpperCase()}

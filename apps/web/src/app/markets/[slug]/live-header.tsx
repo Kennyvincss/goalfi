@@ -7,7 +7,7 @@ const usd = (micro: number) => (micro / 1e6).toLocaleString("en-US", { maximumFr
 
 /** Live YES/NO probabilities and pool depth read straight from the on-chain market. */
 export function LiveHeader({ fallbackYes }: { fallbackYes: number | null }) {
-  const { view, cfg, loaded, rpcError } = useLiveMarket();
+  const { view, cfg, loaded } = useLiveMarket();
   const winner = cfg.winningOutcome ?? (view?.resolved && (view.winningSide === "YES" || view.winningSide === "NO") ? view.winningSide : null);
   if (view?.resolved || cfg.winningOutcome) {
     return (
@@ -32,9 +32,9 @@ export function LiveHeader({ fallbackYes }: { fallbackYes: number | null }) {
         </>
       ) : <p className="text-sm text-muted-foreground">{loaded ? "No price yet (market awaiting liquidity)." : "Loading price…"}</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular">
-        {live ? <span className="text-yes">● Live from Solana</span> : rpcError ? <span>Showing last indexed price</span> : null}
+        {live && <span className="text-yes">● Live</span>}
         {view && view.pool.poolValue > 0 && <span>Pool value {usd(view.pool.poolValue)} {cfg.symbol}</span>}
-        {view && view.pool.lEff > 0 && <span>Effective liquidity L {usd(view.pool.lEff)}</span>}
+        {view && view.pool.lEff > 0 && <span>Liquidity {usd(view.pool.lEff)}</span>}
       </div>
     </div>
   );
