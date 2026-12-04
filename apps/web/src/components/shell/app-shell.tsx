@@ -23,13 +23,14 @@ export function AppShell({ children, banner, footer, ...user }: Omit<SidebarProp
   const router = useRouter();
   const title = TITLES.find(([re]) => re.test(pathname))?.[1] ?? "GoalFi";
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh lg:p-4">
+      <div aria-hidden className="backdrop-cap hidden lg:block" />
       <Sidebar {...user} open={open} onClose={() => setOpen(false)} />
-      <div className="lg:pl-64">
+      <div className="glass flex min-h-dvh flex-col max-lg:border-0 max-lg:shadow-none lg:ml-[17rem] lg:min-h-[calc(100dvh-2rem)] lg:rounded-2xl">
         {banner}
-        <header className="sticky top-0 z-30 border-b bg-background/80 backdrop-blur">
+        <header className="sticky top-0 z-30 border-b bg-[var(--panel)] backdrop-blur-xl lg:top-4 lg:rounded-t-2xl">
           <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
-            <button className="grid size-9 place-items-center rounded-lg border bg-card lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu className="size-4" /></button>
+            <button className="grid size-9 place-items-center rounded-lg border border-card-border bg-card/80 lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu className="size-4" /></button>
             <nav className="hidden min-w-0 items-center gap-1.5 text-sm sm:flex" aria-label="Breadcrumb">
               <Link href="/dashboard" className="text-muted-foreground hover:text-foreground">GoalFi</Link>
               <ChevronRight className="size-3.5 text-muted-foreground" />
@@ -41,7 +42,7 @@ export function AppShell({ children, banner, footer, ...user }: Omit<SidebarProp
               <label className="relative block">
                 <span className="sr-only">Search challenges</span>
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <input name="q" placeholder="Search challenges…" className="h-9 w-full rounded-lg border bg-card pl-9 pr-3 text-sm outline-none focus:border-primary/50" />
+                <input name="q" placeholder="Search challenges…" className="h-9 w-full rounded-lg border border-card-border bg-card/80 pl-9 pr-3 text-sm outline-none focus:border-primary/50" />
               </label>
             </form>
             <div className="ml-auto flex items-center gap-2 md:ml-0">
@@ -50,7 +51,7 @@ export function AppShell({ children, banner, footer, ...user }: Omit<SidebarProp
             </div>
           </div>
         </header>
-        <main>{children}</main>
+        <main className="flex-1">{children}</main>
         {footer}
       </div>
     </div>

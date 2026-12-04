@@ -61,7 +61,7 @@ export function Sidebar({ username, displayName, reputation, isAdmin, open = fal
       {open && <div className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px] lg:hidden" onClick={onClose} aria-hidden />}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r bg-sidebar/95 backdrop-blur transition-transform lg:translate-x-0",
+          "glass fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-sidebar transition-transform max-lg:bg-card/95 lg:inset-y-4 lg:left-4 lg:translate-x-0 lg:rounded-2xl",
           open ? "translate-x-0 shadow-2xl" : "-translate-x-full",
         )}
         aria-label="Main"
@@ -76,7 +76,7 @@ export function Sidebar({ username, displayName, reputation, isAdmin, open = fal
 
         <div className="px-4">
           <Link href="/challenges/new" onClick={onClose}
-            className="flex items-center gap-2 rounded-xl border bg-card px-3 py-2.5 text-sm font-medium shadow-xs transition-colors hover:border-primary/40 hover:text-primary">
+            className="flex items-center gap-2 rounded-xl border border-card-border bg-card/80 px-3 py-2.5 text-sm font-medium shadow-xs transition-colors hover:border-primary/40 hover:text-primary">
             <span className="grid size-6 place-items-center rounded-md bg-primary text-primary-foreground"><Plus className="size-4" /></span>
             New challenge
           </Link>
@@ -94,7 +94,7 @@ export function Sidebar({ username, displayName, reputation, isAdmin, open = fal
                       <Link href={it.href} onClick={onClose} aria-current={active ? "page" : undefined}
                         className={cn(
                           "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                          active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                          active ? "bg-accent text-accent-foreground shadow-xs" : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
                         )}>
                         <it.icon className={cn("size-4", active && "text-primary")} />
                         {it.label}
@@ -108,7 +108,7 @@ export function Sidebar({ username, displayName, reputation, isAdmin, open = fal
         </nav>
 
         <div className="space-y-3 border-t p-4">
-          <Link href={`/profile/${username}`} onClick={onClose} className="flex items-center gap-3 rounded-xl p-1.5 hover:bg-muted">
+          <Link href={`/profile/${username}`} onClick={onClose} className="flex items-center gap-3 rounded-xl p-1.5 hover:bg-card/60">
             <span className="grid size-9 place-items-center rounded-full bg-gradient-to-br from-primary to-fuchsia-500 text-sm font-semibold text-white">
               {(displayName ?? username).slice(0, 1).toUpperCase()}
             </span>

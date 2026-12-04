@@ -11,12 +11,15 @@ export async function AppFrame({ children }: { children: ReactNode }) {
   const user = await getCurrentUser();
   if (!user)
     return (
-      <>
-        <EmergencyBanner />
-        <SiteHeader />
-        <main>{children}</main>
-        <SiteFooter />
-      </>
+      <div className="min-h-dvh lg:p-4">
+        <div aria-hidden className="backdrop-cap hidden lg:block" />
+        <div className="glass flex min-h-dvh flex-col max-lg:border-0 max-lg:shadow-none lg:min-h-[calc(100dvh-2rem)] lg:rounded-2xl">
+          <EmergencyBanner />
+          <SiteHeader />
+          <main className="flex-1">{children}</main>
+          <SiteFooter />
+        </div>
+      </div>
     );
   return (
     <AppShell

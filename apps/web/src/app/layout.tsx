@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "GoalFi", statusBarStyle: "default" },
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#4f46e5" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: [{ media: "(prefers-color-scheme: light)", color: "#f1defa" }, { media: "(prefers-color-scheme: dark)", color: "#1c1029" }] };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

@@ -40,7 +40,7 @@ export function MobileNav() {
         {open ? <X className="size-5" /> : <Menu className="size-5" />}
       </button>
       {open && (
-        <nav className="absolute inset-x-0 top-16 border-b bg-background p-3 shadow-lg" aria-label="Mobile">
+        <nav className="absolute inset-x-0 top-16 border-b bg-card/95 p-3 shadow-lg backdrop-blur-xl" aria-label="Mobile">
           {MAIN_NAV.map((l) => (
             <Link
               key={l.href}
