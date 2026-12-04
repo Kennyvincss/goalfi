@@ -3,8 +3,15 @@ import { prepareCreatorPaidMarket,
   authorityContext,
   chainConfigFromEnv,
   createBinaryMarket,
+  createStakePool,
   explorerTxUrl,
   fetchMarketView,
+  fetchStakePoolView,
+  launchStakePool,
+  prepareCreatorPaidStakePool,
+  readStake,
+  resolveStakePool,
+  settleStakePool,
   loadAuthorityKeypair,
   makeConnection,
   newOnchainId,
@@ -77,6 +84,34 @@ export function createChainGateway(env: Record<string, string | undefined> = pro
       return { yes: h.yes, no: h.no };
     },
     explorerTxUrl: (sig) => explorerTxUrl(cfg, sig),
+    stakePoolAddressFor: (id) => client.betVaultPda(id).toBase58(),
+    async createStakePool(p, onSigned) {
+      const r = await createStakePool(ctx, { vaultId: p.onchainId, name: p.name, commitEnd: p.commitEnd, marketEnd: p.marketEnd }, onSigned);
+      return { address: r.pool.toBase58(), signature: r.signature };
+    },
+    async prepareCreatorPaidStakePool(p) {
+      const r = await prepareCreatorPaidStakePool(ctx, { vaultId: p.onchainId, name: p.name, commitEnd: p.commitEnd, marketEnd: p.marketEnd }, new PublicKey(p.payer));
+      return { transaction: r.transaction, costLamports: r.costLamports, lastValidBlockHeight: r.lastValidBlockHeight };
+    },
+    async fetchStakePool(address) {
+      const v = await fetchStakePoolView(client, address);
+      if (!v) return null;
+      return {
+        address: v.address, commitEndTs: v.commitEndTs, marketEndTs: v.marketEndTs, yesTotal: v.yesTotal, noTotal: v.noTotal, stakers: v.stakers,
+        minTotal: v.minTotal, lpBps: v.lpBps, launched: v.launched, market: v.market, priceBps: v.priceBps, settled: v.settled,
+        winningSide: v.winningSide, payoutPool: v.payoutPool, refunding: v.refunding, voided: v.voided,
+      };
+    },
+    async launchStakePool(p, onSigned) {
+      const r = await launchStakePool(ctx, { pool: new PublicKey(p.address), marketId: p.marketOnchainId }, onSigned);
+      return { market: r.market.toBase58(), signature: r.signature };
+    },
+    async resolveStakePool(p, onSigned) {
+      const r = await resolveStakePool(ctx, { pool: new PublicKey(p.address), side: p.side }, onSigned);
+      return { signature: r.signature };
+    },
+    settleStakePool: (p) => settleStakePool(ctx, { pool: new PublicKey(p.address) }),
+    readStake: (p) => readStake(client, p.pool, p.owner),
     authorityLamports: () => connection.getBalance(keypair.publicKey),
   };
 }

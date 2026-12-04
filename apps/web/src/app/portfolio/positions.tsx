@@ -54,11 +54,17 @@ export function Positions({ wallet, markets, programId, collateralMint, symbol, 
       setHoldings(await scanOwnerHoldings(connection, new PublicKey(programId), new PublicKey(wallet), markets.map((m) => m.address)));
       setError(null);
     } catch (e) {
-      console.error("[portfolio] holdings scan failed", e);
-      setError("Could not reach the Solana RPC to read your on-chain positions.");
+      // Network hiccup: try again shortly instead of showing an error.
+      console.warn("[portfolio] holdings scan failed", e);
+      setError("retry");
     }
   }, [connection, programId, wallet, markets]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => void load(), 15_000);
+    return () => clearTimeout(t);
+  }, [error, load]);
 
   const rows = (holdings ?? []).flatMap((h) => {
     const m = byAddr.get(h.market);
@@ -141,7 +147,6 @@ export function Positions({ wallet, markets, programId, collateralMint, symbol, 
         <Stat label="Open value (estimate)" value={holdings ? `${fmt(openValue)} ${symbol}` : "…"} hint="Shares × current price" />
         <Stat label="Claimable winnings" value={holdings ? `${fmt(claimable)} ${symbol}` : "…"} hint="Exact: 1 per winning share" />
       </div>
-      {error && <p className="rounded-md bg-warning/10 px-3 py-2 text-sm text-warning">{error}</p>}
       {!walletOk && settled.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <WalletButton style={{ height: 36, borderRadius: 8, fontSize: 13 }} />
@@ -151,11 +156,11 @@ export function Positions({ wallet, markets, programId, collateralMint, symbol, 
       {msg && <p className={cn("rounded-md px-3 py-2 text-sm", msg.ok ? "bg-yes-soft text-yes" : "bg-no-soft text-no")} role="status">{msg.text}</p>}
       <Card>
         <CardHeader><CardTitle>Active positions</CardTitle></CardHeader>
-        <CardContent>{holdings === null ? <p className="text-sm text-muted-foreground">{error ? "Unavailable until the RPC responds." : "Reading on-chain balances…"}</p> : table(open, "No open positions.")}</CardContent>
+        <CardContent>{holdings === null ? <p className="text-sm text-muted-foreground">Loading…</p> : table(open, "No open positions.")}</CardContent>
       </Card>
       <Card>
         <CardHeader><CardTitle>Resolved markets</CardTitle></CardHeader>
-        <CardContent>{holdings === null ? <p className="text-sm text-muted-foreground">{error ? "Unavailable until the RPC responds." : "Reading on-chain balances…"}</p> : table(settled, "No unclaimed positions in resolved markets.")}</CardContent>
+        <CardContent>{holdings === null ? <p className="text-sm text-muted-foreground">Loading…</p> : table(settled, "No unclaimed positions in resolved markets.")}</CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">Balances are read directly from your wallet’s token accounts on Solana {cluster === "DEVNET" ? "devnet" : "mainnet"}. Open-position values are estimates at the current market price, not guaranteed sale proceeds.</p>
     </div>

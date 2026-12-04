@@ -80,7 +80,14 @@ export async function flagHostTrade(ctx: ServiceContext, challengeId: string, us
 }
 
 /** Whether a user holds NO shares on a market: trades recorded by GoalFi, or their linked wallet on-chain. */
-export async function holdsNo(ctx: ServiceContext, user: { id: string; walletAddress: string | null }, market: { id: string; marketAddress: string | null }): Promise<boolean> {
+export async function holdsNo(ctx: ServiceContext, user: { id: string; walletAddress: string | null }, market: { id: string; marketAddress: string | null; vaultAddress?: string | null }): Promise<boolean> {
+  // Stake pools: a NO stake is a bet against the challenge too.
+  const stakedNo = await ctx.db.transaction.findFirst({ where: { marketId: market.id, userId: user.id, kind: "VAULT_COMMIT", outcome: 2, status: "CONFIRMED" }, select: { id: true } });
+  if (stakedNo) return true;
+  if (ctx.gateway && user.walletAddress && market.vaultAddress) {
+    const s = await ctx.gateway.readStake({ owner: user.walletAddress, pool: market.vaultAddress }).catch(() => null);
+    if (s && s.no > 0n) return true;
+  }
   const pos = await ctx.db.position.findUnique({ where: { userId_marketId_outcome: { userId: user.id, marketId: market.id, outcome: 2 } } });
   if (pos && netShares(pos) > 0n) return true;
   if (ctx.gateway && user.walletAddress && market.marketAddress) {
@@ -108,7 +115,7 @@ export async function flagSelfBet(ctx: ServiceContext, challengeId: string, user
 /** At settlement: check every participant's linked wallet for NO shares (catches trades made outside GoalFi). */
 export async function scanSelfBets(ctx: ServiceContext, challengeId: string): Promise<number> {
   const m = await ctx.db.market.findUnique({ where: { challengeId } });
-  if (!m?.marketAddress) return 0;
+  if (!m?.marketAddress && !m?.vaultAddress) return 0;
   const ps = await ctx.db.participant.findMany({
     where: { challengeId, status: { not: "WITHDRAWN" }, betAgainstAt: null },
     select: { userId: true, user: { select: { walletAddress: true } } },

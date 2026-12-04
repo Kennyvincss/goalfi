@@ -30,6 +30,8 @@ interface Props {
   pausedReason?: string | null;
   /** The creator pays the market's one-off setup cost from their wallet (GoalFi's key still creates it). */
   creatorPays?: boolean;
+  /** A stake pool: stakers fund the market, so there's no liquidity step. */
+  stakePool?: boolean;
 }
 
 const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
@@ -136,23 +138,31 @@ export function MarketSetupPanel(p: Props) {
   if (p.status === "CREATING" && p.creatorPays && !p.lastError) {
     return (
       <div className="space-y-3 rounded-lg border p-5">
-        <h2 className="font-semibold">Set up the market on Solana</h2>
+        <h2 className="font-semibold">{p.stakePool ? "Open the stake pool on Solana" : "Set up the market on Solana"}</h2>
         {p.pausedReason ? <p className="text-sm text-no" role="alert">Paused for an emergency: {p.pausedReason}</p>
           : !p.isCreator ? <p className="text-sm text-muted-foreground">Waiting for the creator to set up the market.</p>
           : (
             <>
-              <p className="text-sm text-muted-foreground">
-                Creating a market on Solana needs a small one-off storage deposit, paid in SOL from your wallet. GoalFi’s key co-signs, so only GoalFi can
-                settle the market, according to the challenge’s rules. After this, you fund it with {p.collateralSymbol}.
-              </p>
+              {p.stakePool ? (
+                <p className="text-sm text-muted-foreground">
+                  Opening a stake pool needs a small one-off storage deposit in SOL from your wallet. It also covers launching the pool’s market when staking
+                  closes. You don’t fund any {p.collateralSymbol}: the stakers’ pot becomes the market’s liquidity. GoalFi’s key co-signs, so only GoalFi can
+                  settle it, according to the challenge’s rules.
+                </p>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Creating a market on Solana needs a small one-off storage deposit, paid in SOL from your wallet. GoalFi’s key co-signs, so only GoalFi can
+                  settle the market, according to the challenge’s rules. After this, you fund it with {p.collateralSymbol}.
+                </p>
+              )}
               <WalletButton style={{ height: 40, borderRadius: 8, fontSize: 14 }} />
               {wallet.connected && !walletMatches && <p className="text-sm text-warning">Connect the wallet linked to your account ({p.linkedWallet ?? "none: link one in Settings"}).</p>}
-              {walletMatches && !prepared && <Button onClick={prepare} disabled={!!stage}>{stage ?? "Set up the market"}</Button>}
+              {walletMatches && !prepared && <Button onClick={prepare} disabled={!!stage}>{stage ?? (p.stakePool ? "Open the stake pool" : "Set up the market")}</Button>}
               {walletMatches && prepared && (
                 <div className="space-y-2 rounded-md bg-muted p-3 text-sm">
-                  <p>Setup cost: <b>{sol(prepared.costLamports)} SOL</b>, plus a network fee of about 0.00001 SOL. It goes from your wallet; GoalFi doesn’t keep it, Solana holds it as the market’s storage deposit.</p>
+                  <p>Setup cost: <b>{sol(prepared.costLamports)} SOL</b>, plus a network fee of about 0.00001 SOL. It goes from your wallet; {p.stakePool ? "Solana holds it as the pool’s and its market’s storage deposit (GoalFi’s key passes on the market part when it launches it)." : "GoalFi doesn’t keep it, Solana holds it as the market’s storage deposit."}</p>
                   <div className="flex flex-wrap gap-2">
-                    <Button onClick={payAndCreate} disabled={!!stage}>{stage ?? `Pay ${sol(prepared.costLamports)} SOL and create the market`}</Button>
+                    <Button onClick={payAndCreate} disabled={!!stage}>{stage ?? `Pay ${sol(prepared.costLamports)} SOL and ${p.stakePool ? "open the pool" : "create the market"}`}</Button>
                     <Button variant="ghost" onClick={() => setPrepared(null)} disabled={!!stage}>Cancel</Button>
                   </div>
                 </div>
@@ -167,7 +177,7 @@ export function MarketSetupPanel(p: Props) {
   if (p.status === "CREATING") {
     return (
       <div className="space-y-3 rounded-lg border p-5">
-        <h2 className="font-semibold">Creating the on-chain market</h2>
+        <h2 className="font-semibold">{p.stakePool ? "Opening the stake pool" : "Creating the on-chain market"}</h2>
         {p.lastError
           ? <p className="text-sm text-no">Setting up the market didn’t work.{p.canManage ? ` Details: ${p.lastError}` : " GoalFi will try again; nothing is needed from you."}</p>
           : <p className="text-sm text-muted-foreground">Waiting for Solana confirmation…</p>}
@@ -200,7 +210,7 @@ export function MarketSetupPanel(p: Props) {
               <Button onClick={fund} disabled={!!stage || busy || amount <= 0}>{stage ?? `Deposit ${p.collateralSymbol}`}</Button>
             </div>
           )}
-          <p className="text-xs text-muted-foreground">Deposits go straight into the pm-AMM pool via the official SDK. You receive LP shares and can withdraw remaining liquidity later.</p>
+          <p className="text-xs text-muted-foreground">Your deposit becomes the market’s liquidity. You can take back what’s left after the market ends.</p>
         </div>
       ) : <p className="text-sm text-muted-foreground">Waiting for the creator to fund the market.</p>}
       {error && <p className="text-sm text-no" role="alert">{error}</p>}

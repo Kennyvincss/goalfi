@@ -21,7 +21,7 @@ type Quote =
   | null;
 
 export function TradePanel() {
-  const { cfg, client, keys, view, holdings, rpcError, loaded, walletOk } = useLiveMarket();
+  const { cfg, client, keys, view, holdings, loaded, walletOk } = useLiveMarket();
   const wallet = useWallet();
   const [action, setAction] = useState<TradeAction>("BUY");
   const [side, setSide] = useState<TradeSide>("YES");
@@ -95,7 +95,7 @@ export function TradePanel() {
       <Card>
         <CardContent className="space-y-2 pt-5 text-sm">
           <p className="font-medium">Trading is closed. This market is resolved.</p>
-          <p className="text-muted-foreground">If you hold winning shares, claim them in <b>Your position</b>. Payouts go straight from the pm-AMM market to your wallet.</p>
+          <p className="text-muted-foreground">If you hold winning shares, claim them in <b>Your position</b>. Payouts go straight to your wallet.</p>
           {!wallet.connected && cfg.linkedWallet && <WalletButton style={{ height: 40, borderRadius: 8, fontSize: 14 }} />}
         </CardContent>
       </Card>
@@ -103,9 +103,8 @@ export function TradePanel() {
   }
 
   let gate: React.ReactNode = null;
-  if (!loaded) gate = <p className="text-sm text-muted-foreground">Loading on-chain market…</p>;
-  else if (rpcError) gate = <p className="text-sm text-warning">{rpcError}</p>;
-  else if (view && !view.tradingOpen)
+  if (!loaded || !view) gate = <p className="text-sm text-muted-foreground">Loading market…</p>;
+  else if (!view.tradingOpen)
     gate = <p className="text-sm text-muted-foreground">{view.resolved ? "This market is resolved. Trading is closed." : !view.hasLiquidity ? "This market has no liquidity yet." : "Trading closed at the challenge end date. The market resolves after verification."}</p>;
 
   return (
@@ -175,7 +174,7 @@ export function TradePanel() {
                   <div className="flex justify-between"><dt className="text-muted-foreground">Minimum ({slippage / 100}% slippage)</dt><dd>{fmt(minOut)} {action === "BUY" ? "shares" : cfg.symbol}</dd></div>
                 )}
                 <div className="pt-1 text-xs text-muted-foreground">
-                  {quoting ? "Simulating against the pm-AMM program…" : validQuote ? "✓ Exact quote simulated against the deployed program." : quote && "error" in quote ? <span className="text-no">Quote failed: {quote.error}{fallback && <span className="block text-muted-foreground">You can still buy with the estimated minimum below; Phantom checks the real transaction before you sign.</span>}</span> : action === "BUY" ? "Estimate from curve math. Connect your linked wallet for an exact quote." : "Connect your linked wallet for a quote."}
+                  {quoting ? "Getting the exact price…" : validQuote ? "✓ Exact price." : quote && "error" in quote ? <span className="text-no">Quote failed: {quote.error}{fallback && <span className="block text-muted-foreground">You can still buy with the estimated minimum below; Phantom checks the real transaction before you sign.</span>}</span> : action === "BUY" ? "Estimate from curve math. Connect your linked wallet for an exact quote." : "Connect your linked wallet for a quote."}
                 </div>
               </dl>
             )}
@@ -210,7 +209,6 @@ export function TradePanel() {
             {result.sig && <> <a className="underline" href={explorerTx(cfg.cluster, result.sig)} target="_blank" rel="noreferrer">View transaction</a></>}
           </div>
         )}
-        <p className="text-xs text-muted-foreground">Trades execute on the Predict pm-AMM program and are signed in your wallet. GoalFi never holds your funds.</p>
       </CardContent>
     </Card>
   );

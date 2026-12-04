@@ -539,6 +539,17 @@ model Market {
   resolvedById        String?
   resolvedBy          User?        @relation("MarketResolver", fields: [resolvedById], references: [id])
   lastError           String?
+  /// Stake pools (BET_VAULT): when staking closes and the pot launches its market.
+  stakeCloseTs        DateTime?    @map("stake_close_ts")
+  /// Stake pools: u64 id of the market the pot launches (chosen before the launch is sent).
+  stakeLaunchId       String?      @map("stake_launch_id")
+  /// Stake pools: last indexed stake totals (micro-units). Cached from chain; never authoritative.
+  stakeYes            BigInt       @default(0) @map("stake_yes")
+  stakeNo             BigInt       @default(0) @map("stake_no")
+  /// Stake pools: share of the pot requested as market liquidity (bps).
+  stakeLpBps          Int          @default(0) @map("stake_lp_bps")
+  /// Stake pools: set once the pool collected its winnings and winners can claim.
+  stakeSettledAt      DateTime?    @map("stake_settled_at")
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 

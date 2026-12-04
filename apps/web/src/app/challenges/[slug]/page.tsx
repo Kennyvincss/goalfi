@@ -16,6 +16,7 @@ import { toEvidenceItem } from "@/lib/server/evidence-view";
 import { cn, timeRemaining } from "@/lib/utils";
 import { ConfirmPanel } from "./_panels/confirm-panel";
 import { MarketSetupPanel } from "./_panels/market-setup-panel";
+import { StakePoolPanel } from "./_panels/stake-pool-panel";
 import { JoinButton } from "./_panels/join-button";
 import { EvidenceForm } from "./_panels/evidence-form";
 import { StartNowPanel } from "./_panels/start-now";
@@ -181,6 +182,19 @@ export default async function ChallengePage({ params }: { params: Promise<{ slug
             canManage={access.isAdmin} isCreator={access.isCreator} linkedWallet={user?.walletAddress ?? null}
             pausedReason={emergency?.reason ?? null}
             creatorPays={!!ctx.creatorPaysMarketSetup}
+            stakePool={m.marketType === "BET_VAULT"}
+          />
+        )}
+        {m && m.marketType === "BET_VAULT" && m.status !== "CREATING" && m.vaultAddress && gw && (
+          <StakePoolPanel
+            challengeId={c.id} marketId={m.id} slug={c.slug} programId={m.programId} collateralSymbol={gw.collateralSymbol}
+            linkedWallet={user?.walletAddress ?? null} signedIn={!!user} pausedReason={emergency?.reason ?? null}
+            initial={{
+              status: m.status, pool: m.vaultAddress, collateralMint: m.collateralMint, closesAt: m.stakeCloseTs?.toISOString() ?? null, marketEndsAt: m.endTs.toISOString(),
+              yes: Number(m.stakeYes) / 1e6, no: Number(m.stakeNo) / 1e6, stakers: 0, lpBps: m.stakeLpBps, launched: !!m.marketAddress, market: m.marketAddress,
+              settled: !!m.stakeSettledAt, voided: false, winningSide: m.winningOutcome === 1 ? "YES" : m.winningOutcome === 2 ? "NO" : null, payoutPool: 0,
+              mine: null, blocked: { yes: null, no: null }, error: null,
+            }}
           />
         )}
         {report && (
@@ -240,8 +254,8 @@ export default async function ChallengePage({ params }: { params: Promise<{ slug
               <>
                 {c.marketQuestion && <p className="font-medium">{c.marketQuestion}</p>}
                 {m.hostTradedAt && <p className="rounded-md bg-no-soft px-3 py-2 text-sm text-no" role="alert"><b>⚠ An organiser traded on this market.</b> The creator, a co-admin or a verifier of this challenge bought shares here, which they aren’t allowed to do. They lost 50 reputation. Keep it in mind before you trade.</p>}
-                {snap && Number.isFinite(snap.yesPrice) ? <ProbabilityBar yes={snap.yesPrice} /> : <p className="text-muted-foreground">{m.status === "RESOLVED" ? "Resolved." : "Awaiting liquidity."}</p>}
-                <div className="flex justify-between"><span className="text-muted-foreground">Status</span><span>{m.status.replaceAll("_", " ").toLowerCase()}</span></div>
+                {snap && Number.isFinite(snap.yesPrice) ? <ProbabilityBar yes={snap.yesPrice} /> : <p className="text-muted-foreground">{m.status === "RESOLVED" ? "Resolved." : m.status === "FUNDING" ? "Stake pool open: the market starts when staking closes." : "Awaiting liquidity."}</p>}
+                <div className="flex justify-between"><span className="text-muted-foreground">Status</span><span>{m.status === "FUNDING" ? "staking open" : m.status.replaceAll("_", " ").toLowerCase()}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Trading closes</span><span>{fmt(m.endTs)}</span></div>
                 {m.liquidity > 0n && <div className="flex justify-between"><span className="text-muted-foreground">Pool value</span><span className="tabular">{formatUsd(m.liquidity)} {gw?.collateralSymbol ?? "USDC"}</span></div>}
                 {m.status === "RESOLVED" && m.winningOutcome && <div className="flex justify-between"><span className="text-muted-foreground">Winning outcome</span><b className={m.winningOutcome === 1 ? "text-yes" : "text-no"}>{m.winningOutcome === 1 ? "YES" : "NO"}</b></div>}
@@ -252,7 +266,7 @@ export default async function ChallengePage({ params }: { params: Promise<{ slug
                 )}
                 {m.resolutionSignature && gw && <a className="flex items-center gap-1 text-primary" href={gw.explorerTxUrl(m.resolutionSignature)} target="_blank" rel="noreferrer">Resolution transaction <ExternalLink className="size-3.5" /></a>}
                 {snap && <p className="text-xs text-muted-foreground">Price updated {snap.takenAt.toLocaleString()}</p>}
-                {m.status === "FAILED" && <p className="rounded-md bg-muted px-3 py-2 text-muted-foreground">{user?.role === "PLATFORM_ADMIN" && m.lastError ? m.lastError : "This market isn’t running, so the challenge is settled from its evidence."}</p>}
+                {m.status === "FAILED" && <p className="rounded-md bg-muted px-3 py-2 text-muted-foreground">{user?.role === "PLATFORM_ADMIN" && m.lastError ? m.lastError : m.marketType === "BET_VAULT" ? "The stake pool didn’t start a market, so stakes are returned and the challenge is settled from its evidence." : "This market isn’t running, so the challenge is settled from its evidence."}</p>}
                 {["OPEN", "CLOSED", "RESOLVING", "RESOLVED"].includes(m.status) && (
                   <Button asChild className="w-full"><Link href={`/markets/${c.slug}`}>{m.status === "OPEN" ? "Trade this market" : m.status === "RESOLVED" ? "View market & claim" : "View market"}</Link></Button>
                 )}

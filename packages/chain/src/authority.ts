@@ -15,6 +15,7 @@ import bs58 from "bs58";
 import { CU, PROTOCOL_DAO, PmAmmClient, mapAnchorError, randomU48 } from "@pm-amm/sdk";
 import type { ChainConfig } from "./config";
 import { toMarketView, type MarketView } from "./market";
+import { STAKE_POOL_DEFAULTS } from "./stake-pool";
 
 /**
  * SERVER ONLY. Operations signed by GoalFi's platform market-authority key:
@@ -66,9 +67,17 @@ export class ChainTxError extends Error {
     message: string,
     readonly signature: string | null,
     readonly programError: { code: number; name: string; msg?: string } | null,
+    /** false = the RPC rejected it before broadcasting (e.g. failed simulation), so it can never land. */
+    readonly broadcast: boolean = true,
   ) {
     super(message);
   }
+}
+
+/** Errors the RPC returns when it refuses a transaction during preflight, i.e. nothing was broadcast. */
+export function isPreflightRejection(err: unknown): boolean {
+  const m = String((err as Error)?.message ?? err);
+  return /simulation failed|preflight|insufficient funds for (rent|fee)|no record of a prior credit|blockhash not found/i.test(m);
 }
 
 /**
@@ -89,7 +98,7 @@ export async function signSendConfirm(
   try {
     await connection.sendRawTransaction(tx.serialize(), { skipPreflight: false, preflightCommitment: "confirmed" });
   } catch (err) {
-    throw new ChainTxError(`send failed: ${(err as Error).message}`, signature, mapAnchorError(err));
+    throw new ChainTxError(`send failed: ${(err as Error).message}`, signature, mapAnchorError(err), !isPreflightRejection(err));
   }
   const res = await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
   if (res.value.err) throw new ChainTxError(`transaction failed: ${JSON.stringify(res.value.err)}`, signature, mapAnchorError(res.value.err));
@@ -242,4 +251,169 @@ export async function resolveGroupMarket(
   p: { group: PublicKey; legMarkets: PublicKey[]; winningLeg: number | null },
 ): Promise<void> {
   await ctx.client.flows.resolveGroup({ group: p.group, legMarkets: p.legMarkets, winningLeg: p.winningLeg });
+}
+
+// ───────────── Stake pools (pm-AMM "bet vaults") ─────────────
+
+export interface CreateStakePoolParams {
+  /** u64 id used in the pool PDA seed, chosen by GoalFi before sending. */
+  vaultId: bigint;
+  name: string;
+  /** When staking closes and the market launches. */
+  commitEnd: Date;
+  /** When the launched market closes (the challenge's end date). */
+  marketEnd: Date;
+  lpBps?: number;
+  minTotal?: bigint;
+  voidGraceSecs?: number;
+}
+
+/** pm-AMM bounds for bet vault durations (InvalidCommitDuration / InvalidMarketDuration). */
+export function stakePoolDurations(p: { commitEnd: Date; marketEnd: Date }, nowMs = Date.now()) {
+  const commitDurationSecs = Math.round((p.commitEnd.getTime() - nowMs) / 1000);
+  const marketDurationSecs = Math.round((p.marketEnd.getTime() - p.commitEnd.getTime()) / 1000);
+  if (commitDurationSecs < 60 || commitDurationSecs > 7 * 86_400) throw new Error("staking must stay open between 1 minute and 7 days");
+  if (marketDurationSecs < 300 || marketDurationSecs > 30 * 86_400) throw new Error("the market must run between 5 minutes and 30 days after staking closes");
+  return { commitDurationSecs, marketDurationSecs };
+}
+
+async function initializeStakePoolIx(ctx: AuthorityContext, p: CreateStakePoolParams): Promise<TransactionInstruction> {
+  const d = stakePoolDurations(p);
+  const authority = ctx.keypair.publicKey;
+  return ctx.client.ix.initializeBetVault({
+    authority,
+    vaultId: p.vaultId,
+    name: p.name,
+    commitDurationSecs: d.commitDurationSecs,
+    marketDurationSecs: d.marketDurationSecs,
+    minTotal: p.minTotal ?? STAKE_POOL_DEFAULTS.MIN_TOTAL_MICRO,
+    lpBps: p.lpBps ?? STAKE_POOL_DEFAULTS.LP_BPS,
+    // GoalFi's key resolves (after its verification) and launches; nobody else can.
+    resolver: authority,
+    allowlist: [],
+    voidGraceSecs: p.voidGraceSecs ?? STAKE_POOL_DEFAULTS.VOID_GRACE_SECS,
+    collateralMint: ctx.cfg.collateralMint,
+  });
+}
+
+/** Create a stake pool, GoalFi's key paying. Safe to retry: an existing pool is returned. */
+export async function createStakePool(
+  ctx: AuthorityContext,
+  p: CreateStakePoolParams,
+  onSigned?: (signature: string) => Promise<void>,
+): Promise<{ pool: PublicKey; signature: string | null }> {
+  const pool = ctx.client.betVaultPda(p.vaultId);
+  if (await ctx.client.fetchBetVault(pool)) return { pool, signature: null };
+  const ixs = [ComputeBudgetProgram.setComputeUnitLimit({ units: CU.DEFAULT }), await initializeStakePoolIx(ctx, p)];
+  const sent = await signSendConfirm(ctx.connection, ixs, ctx.keypair, onSigned);
+  if (!(await ctx.client.fetchBetVault(pool))) throw new ChainTxError("stake pool missing after confirmed creation", sent.signature, null);
+  return { pool, signature: sent.signature };
+}
+
+/**
+ * Creator-paid stake pool. Like prepareCreatorPaidMarket: one atomic transaction in which the
+ * creator's wallet pays the fee and reimburses GoalFi's key for the pool's storage deposit AND for
+ * launching its market later (GoalFi's key launches it when staking closes and pays that deposit then).
+ */
+export async function prepareCreatorPaidStakePool(ctx: AuthorityContext, p: CreateStakePoolParams, payer: PublicKey): Promise<PreparedCreate & { pool: PublicKey }> {
+  const authority = ctx.keypair.publicKey;
+  const pool = ctx.client.betVaultPda(p.vaultId);
+  if (await ctx.client.fetchBetVault(pool)) throw new Error("stake pool already exists on-chain");
+  const init = await initializeStakePoolIx(ctx, p);
+  // The launch creates the same accounts as a new market (+ the pool's liquidity position): measure with a throwaway market.
+  const probeMarket = await ctx.client.ix.initializeMarket({
+    authority, marketId: newOnchainId(), endTs: Math.floor(p.marketEnd.getTime() / 1000), name: p.name, initialPriceBps: 5000,
+  });
+  const cu = ComputeBudgetProgram.setComputeUnitLimit({ units: CU.HEAVY });
+  const { blockhash, lastValidBlockHeight } = await ctx.connection.getLatestBlockhash("confirmed");
+  const probe = new TransactionMessage({ payerKey: authority, recentBlockhash: blockhash, instructions: [cu, init, probeMarket] }).compileToLegacyMessage();
+  const [before, sim, fee, lpRent] = await Promise.all([
+    ctx.connection.getBalance(authority, "confirmed"),
+    ctx.connection.simulateTransaction(new VersionedTransaction(probe), { sigVerify: false, commitment: "confirmed", accounts: { encoding: "base64", addresses: [authority.toBase58()] } }),
+    ctx.connection.getFeeForMessage(probe, "confirmed"),
+    ctx.connection.getMinimumBalanceForRentExemption(8 + 176),
+  ]);
+  if (sim.value.err) throw new ChainTxError(`stake pool creation would fail: ${JSON.stringify(sim.value.err)}`, null, mapAnchorError({ logs: sim.value.logs ?? [] }));
+  const after = sim.value.accounts?.[0]?.lamports;
+  if (after === undefined || after === null) throw new Error("couldn't measure the stake pool cost");
+  const LAUNCH_FEE = 20_000; // the launch transaction's own network fee, with room for a priority fee
+  const costLamports = Math.max(0, before - after - (fee.value ?? 0)) + lpRent + LAUNCH_FEE;
+
+  const mint = ctx.cfg.collateralMint;
+  const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight }).add(
+    ComputeBudgetProgram.setComputeUnitLimit({ units: CU.DEFAULT }),
+    SystemProgram.transfer({ fromPubkey: payer, toPubkey: authority, lamports: costLamports }),
+    // Swap fees go to the protocol DAO's token account once the market trades.
+    createAssociatedTokenAccountIdempotentInstruction(payer, getAssociatedTokenAddressSync(mint, PROTOCOL_DAO, true), PROTOCOL_DAO, mint),
+    init,
+  );
+  tx.partialSign(ctx.keypair);
+  return {
+    transaction: tx.serialize({ requireAllSignatures: false, verifySignatures: true }).toString("base64"),
+    costLamports, market: pool, pool, blockhash, lastValidBlockHeight,
+  };
+}
+
+/**
+ * When staking has closed: launch the pool's market at the stake-implied odds. GoalFi's key pays the
+ * new accounts' deposit. Idempotent: an already-launched pool returns its market.
+ */
+export async function launchStakePool(
+  ctx: AuthorityContext,
+  p: { pool: PublicKey; marketId: bigint },
+  onSigned?: (signature: string) => Promise<void>,
+): Promise<{ market: PublicKey; signature: string | null }> {
+  const v = await ctx.client.fetchBetVault(p.pool);
+  if (!v) throw new Error("stake pool not found on-chain");
+  if (v.launched) return { market: v.market, signature: null };
+  const mint = v.collateralMint;
+  const ixs = [
+    ComputeBudgetProgram.setComputeUnitLimit({ units: CU.HEAVY }),
+    createAssociatedTokenAccountIdempotentInstruction(ctx.keypair.publicKey, getAssociatedTokenAddressSync(mint, PROTOCOL_DAO, true), PROTOCOL_DAO, mint),
+    await ctx.client.ix.launchBetVault({ payer: ctx.keypair.publicKey, betVault: p.pool, marketId: p.marketId, collateralMint: mint }),
+  ];
+  const sent = await signSendConfirm(ctx.connection, ixs, ctx.keypair, onSigned);
+  const after = await ctx.client.fetchBetVault(p.pool);
+  if (!after?.launched) throw new ChainTxError("stake pool not launched after confirmed tx", sent.signature, null);
+  return { market: after.market, signature: sent.signature };
+}
+
+/**
+ * Record the result on the pool's market (resolver only, after it closes), then settle the pool so
+ * winners can claim. Idempotent: each step is skipped if already done on-chain.
+ */
+export async function resolveStakePool(
+  ctx: AuthorityContext,
+  p: { pool: PublicKey; side: "YES" | "NO" },
+  onSigned?: (signature: string) => Promise<void>,
+): Promise<{ signature: string | null; settleSignature: string | null }> {
+  const v = await ctx.client.fetchBetVault(p.pool);
+  if (!v) throw new Error("stake pool not found on-chain");
+  if (!v.launched) throw new Error("stake pool never launched a market");
+  if (!v.resolver.equals(ctx.keypair.publicKey)) throw new Error("platform key is not this stake pool's resolver");
+  const m = await ctx.client.fetchMarket(v.market);
+  if (!m) throw new Error("stake pool market not found on-chain");
+  let signature: string | null = null;
+  if (!m.resolved) {
+    if (Date.now() / 1000 < Number(m.endTs.toString())) throw new Error("market has not expired yet");
+    const ixs = [
+      ComputeBudgetProgram.setComputeUnitLimit({ units: CU.DEFAULT }),
+      await ctx.client.ix.resolveBetVault({ resolver: ctx.keypair.publicKey, betVault: p.pool, market: v.market, side: p.side === "YES" ? "yes" : "no" }),
+    ];
+    signature = (await signSendConfirm(ctx.connection, ixs, ctx.keypair, onSigned)).signature;
+  }
+  const s = await settleStakePool(ctx, { pool: p.pool });
+  return { signature, settleSignature: s.signature };
+}
+
+/** Collect the pool's winnings from its resolved market and freeze the payout. Permissionless; idempotent. */
+export async function settleStakePool(ctx: AuthorityContext, p: { pool: PublicKey }): Promise<{ signature: string | null }> {
+  const v = await ctx.client.fetchBetVault(p.pool);
+  if (!v) throw new Error("stake pool not found on-chain");
+  if (v.settled || v.voided) return { signature: null };
+  const ixs = [
+    ComputeBudgetProgram.setComputeUnitLimit({ units: CU.HEAVY }),
+    await ctx.client.ix.settleBetVault({ signer: ctx.keypair.publicKey, betVault: p.pool, market: v.market, collateralMint: v.collateralMint }),
+  ];
+  return { signature: (await signSendConfirm(ctx.connection, ixs, ctx.keypair)).signature };
 }

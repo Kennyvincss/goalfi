@@ -16,6 +16,27 @@ export interface OnchainMarketState {
   poolValue: number;
 }
 
+/** A stake pool ("bet vault") as read from the chain. Amounts in micro-units. */
+export interface OnchainStakePool {
+  address: string;
+  commitEndTs: number;
+  marketEndTs: number;
+  yesTotal: bigint;
+  noTotal: bigint;
+  stakers: number;
+  minTotal: bigint;
+  lpBps: number;
+  launched: boolean;
+  market: string | null;
+  /** Launch odds (bps of YES). */
+  priceBps: number;
+  settled: boolean;
+  winningSide: "YES" | "NO" | null;
+  payoutPool: bigint;
+  refunding: boolean;
+  voided: boolean;
+}
+
 export interface UserTxResult {
   status: "PENDING" | "FAILED" | "CONFIRMED";
   reason?: string;
@@ -50,6 +71,25 @@ export interface MarketGateway {
    * setup cost and pays the fee; the payer's wallet signs and sends it. Optional.
    */
   prepareCreatorPaidMarket?(p: { onchainId: bigint; endTs: Date; name: string; initialPriceBps: number; payer: string }): Promise<{ transaction: string; costLamports: number; lastValidBlockHeight: number }>;
+
+  // ── Stake pools ──
+  stakePoolAddressFor(onchainId: bigint): string;
+  /** Create a stake pool, GoalFi's key paying. Idempotent by id. */
+  createStakePool(
+    p: { onchainId: bigint; name: string; commitEnd: Date; marketEnd: Date },
+    onSigned: (signature: string) => Promise<void>,
+  ): Promise<{ address: string; signature: string | null }>;
+  /** Creator-paid stake pool: like prepareCreatorPaidMarket, and also covers launching its market later. Optional. */
+  prepareCreatorPaidStakePool?(p: { onchainId: bigint; name: string; commitEnd: Date; marketEnd: Date; payer: string }): Promise<{ transaction: string; costLamports: number; lastValidBlockHeight: number }>;
+  fetchStakePool(address: string): Promise<OnchainStakePool | null>;
+  /** After staking closes: launch the pool's market (GoalFi's key pays). Idempotent. */
+  launchStakePool(p: { address: string; marketOnchainId: bigint }, onSigned: (signature: string) => Promise<void>): Promise<{ market: string; signature: string | null }>;
+  /** Resolve the pool's market, then settle the pool so winners can claim. Idempotent. */
+  resolveStakePool(p: { address: string; side: "YES" | "NO" }, onSigned: (signature: string) => Promise<void>): Promise<{ signature: string | null }>;
+  /** Settle a pool whose market is resolved. Idempotent (null = nothing to do). */
+  settleStakePool(p: { address: string }): Promise<{ signature: string | null }>;
+  /** A wallet's stake in a pool; null if none (or already claimed/refunded). */
+  readStake(p: { owner: string; pool: string }): Promise<{ yes: bigint; no: bigint } | null>;
   /** SOL balance of the market key (lamports), for low-balance alerts. Optional. */
   authorityLamports?(): Promise<number>;
 }

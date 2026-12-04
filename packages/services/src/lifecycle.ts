@@ -5,6 +5,7 @@ import { endedPost } from "./telegram-posts";
 import { retireOtherNetworkMarkets } from "./network-switch";
 import { syncCreatedMarkets } from "./challenges";
 import { reconcileResolutions } from "./resolution";
+import { stakePoolTick } from "./stake-pools";
 import { applyReviewDeadlines, autoSettleTick, reviewDeadlineReminders } from "./settlement";
 import { reconcilePendingTransactions, snapshotMarket } from "./transactions";
 
@@ -82,6 +83,8 @@ export async function chainTick(ctx: ServiceContext, opts: { snapshotEveryMins?:
   if (!ctx.gateway) return { reconciled: 0, resolutions: 0, snapshots: 0, autoSettle };
   const reconciled = await reconcilePendingTransactions(ctx);
   const resolutions = await reconcileResolutions(ctx);
+  // Stake pools: refresh totals, launch (or refund) pools whose staking closed, settle resolved ones.
+  const stakePools = await stakePoolTick(ctx).catch((e) => { console.error("[stake pools]", e); return null; });
   const every = (opts.snapshotEveryMins ?? 5) * 60_000;
   const open = await ctx.db.market.findMany({ where: { status: "OPEN", cluster: ctx.gateway.cluster }, select: { id: true, snapshots: { orderBy: { takenAt: "desc" }, take: 1, select: { takenAt: true } } } });
   let snapshots = 0;
@@ -90,5 +93,5 @@ export async function chainTick(ctx: ServiceContext, opts: { snapshotEveryMins?:
     if (ctx.now().getTime() - last < every) continue;
     if (await snapshotMarket(ctx, m.id).catch(() => null)) snapshots++;
   }
-  return { reconciled, resolutions, snapshots, autoSettle, retired, created };
+  return { reconciled, resolutions, snapshots, autoSettle, retired, created, stakePools };
 }

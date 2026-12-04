@@ -170,7 +170,7 @@ async function main() {
   page.on("console", (m: { type(): string; text(): string }) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) console.log("CONSOLE", m.text().slice(0, 300)); });
   try {
     await page.goto(`${B}/markets/${ch.slug}`);
-    await page.getByText("● Live from Solana").waitFor({ timeout: 15000 });
+    await page.getByText("● Live", { exact: true }).waitFor({ timeout: 15000 });
     ok("live price decoded from the Anchor-encoded market account", (await page.locator("text=62%").count()) > 0);
     ok("price history chart renders", await page.locator(".recharts-surface").first().isVisible());
 
@@ -178,7 +178,7 @@ async function main() {
     await page.getByRole("button", { name: /E2E Wallet/ }).click();
     await page.locator("#amt").fill("10");
     ok("instant fee-aware estimate", await page.getByText("Fee (2%)").isVisible());
-    await page.getByText("Exact quote simulated against the deployed program.").waitFor({ timeout: 10000 });
+    await page.getByText("✓ Exact price.").waitFor({ timeout: 10000 });
     ok("simulateTransaction was used for the quote", rpcLog.includes("simulateTransaction"));
     const minText = await page.locator("dl").getByText(/Minimum \(1% slippage\)/).locator("..").innerText();
     ok("minimum output = quote × 99%", minText.includes("14.9722"), minText);
