@@ -27,6 +27,7 @@ export { parseWithingsActivities } from "./accounts/withings";
 export { parseOura } from "./accounts/oura";
 export { encryptToken, decryptToken } from "./accounts/crypto";
 export * from "./integrity";
+export * from "./stake-pools";
 export * from "./ideas";
 export * from "./profile";
 export * from "./alerts";

@@ -28,6 +28,7 @@ import { announceToCommunity, notify } from "./notifications";
 import { audit } from "./audit";
 import { readyAccounts } from "./accounts/service";
 import { holdsNo } from "./integrity";
+import { createStakePoolOnchain, createStakePoolRow, markStakePoolCreated, prepareStakePool } from "./stake-pools";
 
 function slugify(title: string): string {
   const base = title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "challenge";
@@ -149,6 +150,15 @@ export async function confirmChallenge(ctx: ServiceContext, actor: Actor, challe
     await audit(ctx.db, actor.id, "challenge.confirmed", "Challenge", c.id, { market: "NONE" });
     return { challenge: confirmed, market: null };
   }
+  if (market.type === "BET_VAULT") {
+    await assertNotPaused(ctx, "Creating markets");
+    const { challenge: confirmed, market: row } = await createStakePoolRow(ctx, c, market);
+    await audit(ctx.db, actor.id, "challenge.confirmed", "Challenge", c.id, { market: "BET_VAULT", onchainId: row.onchainId });
+    // Creator-paid setup: the creator creates the pool from their wallet on the challenge page.
+    if (ctx.creatorPaysMarketSetup) return { challenge: confirmed, market: row };
+    const created = await createStakePoolOnchain(ctx, row.id);
+    return { challenge: await ctx.db.challenge.findUniqueOrThrow({ where: { id: c.id } }), market: created };
+  }
   if (market.type !== "BINARY") throw invalid("Unsupported market type");
   await assertNotPaused(ctx, "Creating markets");
   const gw = ctx.gateway;
@@ -193,6 +203,7 @@ export async function createMarketOnchain(ctx: ServiceContext, marketId: string)
   const m = await ctx.db.market.findUnique({ where: { id: marketId }, include: { challenge: true } });
   if (!m) throw notFound("Market not found");
   if (m.status !== "CREATING") return m;
+  if (m.marketType === "BET_VAULT") return createStakePoolOnchain(ctx, m.id);
   await assertNotPaused(ctx, "Creating markets");
   if (m.cluster !== gw.cluster) throw conflict(`This market was set up on another Solana network (${m.cluster.toLowerCase()}). Create the challenge again to get a market on ${gw.cluster.toLowerCase()}.`);
   try {
@@ -258,6 +269,22 @@ export async function prepareMarketCreation(ctx: ServiceContext, actor: Actor, c
   if (m.status !== "CREATING") throw conflict("The market is already on Solana");
   await assertNotPaused(ctx, "Creating markets");
   if (!actor.walletAddress) throw invalid("Link your Solana wallet in Settings first: it pays the market’s setup cost.");
+  if (m.marketType === "BET_VAULT") {
+    const pool = m.vaultAddress!;
+    const exists = await gw.fetchStakePool(pool).catch(() => {
+      throw new ServiceError(502, "Couldn’t prepare the stake pool: Solana didn’t answer. Try again in a minute.");
+    });
+    if (exists) {
+      await markStakePoolCreated(ctx, m, null, actor.id);
+      return { alreadyCreated: true as const, marketAddress: pool };
+    }
+    const prepared = await prepareStakePool(ctx, { ...m, challenge: { ...c, marketQuestion: c.marketQuestion } }, actor.walletAddress).catch((e: Error) => {
+      if (e instanceof ServiceError) throw e;
+      console.error("[stake pool prepare]", e.message);
+      throw new ServiceError(502, "Couldn’t prepare the stake pool: Solana didn’t accept it right now. Try again in a minute.");
+    });
+    return { alreadyCreated: false as const, marketAddress: pool, transaction: prepared.transaction, costLamports: prepared.costLamports, lastValidBlockHeight: prepared.lastValidBlockHeight };
+  }
   if (!gw.prepareCreatorPaidMarket) throw new ServiceError(503, "This server creates markets itself");
   if (m.endTs.getTime() - ctx.now().getTime() < PM_AMM_LIMITS.MARKET_MIN_SECS * 1000)
     throw conflict("The challenge ends too soon for a market. Markets need at least 5 minutes before they close.");
@@ -284,6 +311,11 @@ export async function confirmMarketCreation(ctx: ServiceContext, actor: Actor, c
   if (!parsed.success) throw invalid("Validation failed", z.flattenError(parsed.error).fieldErrors);
   const { gw, m } = await creatableMarket(ctx, actor, challengeId);
   if (m.status !== "CREATING") return m;
+  if (m.marketType === "BET_VAULT") {
+    if (!(await gw.fetchStakePool(m.vaultAddress!).catch(() => null))) throw conflict("Solana hasn’t confirmed the stake pool yet. Wait a few seconds and try again.");
+    await audit(ctx.db, actor.id, "market.created_by_creator", "Market", m.id, { signature: parsed.data.signature });
+    return markStakePoolCreated(ctx, m, parsed.data.signature, actor.id);
+  }
   const address = m.marketAddress ?? gw.marketAddressFor(BigInt(m.onchainId));
   if (!(await gw.fetchMarket(address).catch(() => null))) throw conflict("Solana hasn’t confirmed the market yet. Wait a few seconds and try again.");
   await audit(ctx.db, actor.id, "market.created_by_creator", "Market", m.id, { signature: parsed.data.signature });
@@ -302,6 +334,13 @@ export async function syncCreatedMarkets(ctx: ServiceContext): Promise<number> {
   });
   let n = 0;
   for (const m of waiting) {
+    if (m.marketType === "BET_VAULT") {
+      if (m.vaultAddress && (await gw.fetchStakePool(m.vaultAddress).catch(() => null))) {
+        await markStakePoolCreated(ctx, m, null, null);
+        n++;
+      }
+      continue;
+    }
     const address = m.marketAddress ?? gw.marketAddressFor(BigInt(m.onchainId));
     if (await gw.fetchMarket(address).catch(() => null)) {
       await markMarketCreated(ctx, m, address, null, null);
@@ -371,9 +410,9 @@ export async function joinChallenge(ctx: ServiceContext, actor: Actor, challenge
     const days = trustDays(ctx);
     if (!accountOldEnough(me.createdAt, ctx.now(), days))
       throw conflict(`Accounts can join challenges that have a prediction market once they’re ${days} day${days === 1 ? "" : "s"} old. This stops groups from creating fake accounts to swing a result.`);
-    const market = await ctx.db.market.findUnique({ where: { challengeId }, select: { id: true, marketAddress: true } });
+    const market = await ctx.db.market.findUnique({ where: { challengeId }, select: { id: true, marketAddress: true, vaultAddress: true } });
     if (market && (await holdsNo(ctx, { id: actor.id, walletAddress: me.walletAddress }, market)))
-      throw conflict("You hold NO shares on this challenge’s market. Participants can’t bet against themselves: sell them first, then join.");
+      throw conflict("You hold NO shares or a NO stake on this challenge’s market. Participants can’t bet against themselves: sell them first, then join.");
   }
   // App-only challenges need a connected source; "watch or proof" lets anyone join (they upload proof instead).
   const metric = c.verificationMethod === "CONNECTED_APP" ? appMetric(c.appMetric) : null;

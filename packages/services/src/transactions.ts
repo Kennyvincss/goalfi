@@ -8,13 +8,20 @@ import { link, type Actor, type ServiceContext } from "./context";
 import { conflict, invalid, notFound, ServiceError } from "./errors";
 import { notify } from "./notifications";
 
-const USER_KINDS = ["DEPOSIT_LIQUIDITY", "WITHDRAW_LIQUIDITY", "BUY_YES", "BUY_NO", "SELL_YES", "SELL_NO", "REDEEM_PAIR", "CLAIM_WINNINGS", "CLAIM_LP_RESIDUALS"] as const;
+const USER_KINDS = [
+  "DEPOSIT_LIQUIDITY", "WITHDRAW_LIQUIDITY", "BUY_YES", "BUY_NO", "SELL_YES", "SELL_NO", "REDEEM_PAIR", "CLAIM_WINNINGS", "CLAIM_LP_RESIDUALS",
+  // Stake pools: stake, collect winnings (or a voided pool's refund), take a stake back when the pool never launched.
+  "VAULT_COMMIT", "VAULT_CLAIM", "VAULT_REFUND",
+] as const;
+const POOL_KINDS: readonly TxKind[] = ["VAULT_COMMIT", "VAULT_CLAIM", "VAULT_REFUND"];
 
 export const SubmitTxSchema = z.object({
   signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,90}$/, "Invalid transaction signature"),
   marketId: z.string().min(1),
   kind: z.enum(USER_KINDS),
-});
+  /** VAULT_COMMIT: the side staked (1 = YES, 2 = NO). Checked against the wallet's on-chain stake. */
+  outcome: z.union([z.literal(1), z.literal(2)]).optional(),
+}).refine((t) => t.kind !== "VAULT_COMMIT" || t.outcome !== undefined, { path: ["outcome"], message: "Say which side was staked" });
 
 /**
  * Expected sign of each balance change for a declared kind. The chain's actual balance deltas
@@ -31,6 +38,9 @@ function matchesKind(kind: TxKind, d: { collateral: bigint; yes: bigint; no: big
     case "CLAIM_WINNINGS": return d.collateral >= 0n && (d.yes <= 0n && d.no <= 0n);
     case "WITHDRAW_LIQUIDITY":
     case "CLAIM_LP_RESIDUALS": return d.yes >= 0n && d.no >= 0n;
+    case "VAULT_COMMIT": return d.collateral < 0n;
+    case "VAULT_CLAIM":
+    case "VAULT_REFUND": return d.collateral >= 0n;
     default: return false;
   }
 }
@@ -40,16 +50,17 @@ export async function submitUserTransaction(ctx: ServiceContext, actor: Actor, r
   const parsed = SubmitTxSchema.safeParse(raw);
   if (!parsed.success) throw invalid("Validation failed", z.flattenError(parsed.error).fieldErrors);
   if (!actor.walletAddress) throw invalid("Link a wallet first");
-  const { signature, marketId, kind } = parsed.data;
+  const { signature, marketId, kind, outcome } = parsed.data;
   const market = await ctx.db.market.findUnique({ where: { id: marketId } });
-  if (!market?.marketAddress) throw notFound("Market not found");
+  const pool = POOL_KINDS.includes(kind);
+  if (!market || !(pool ? market.vaultAddress : market.marketAddress)) throw notFound(pool ? "Stake pool not found" : "Market not found");
   if (ctx.gateway && market.cluster !== ctx.gateway.cluster) throw conflict("This was a test market on another Solana network and is closed.");
   const existing = await ctx.db.transaction.findUnique({ where: { signature } });
   if (existing) {
     if (existing.userId !== actor.id) throw conflict("This transaction was already submitted by another account");
     return existing.status === "PENDING" ? reconcileTransaction(ctx, existing.id) : existing;
   }
-  const tx = await ctx.db.transaction.create({ data: { signature, kind, marketId, userId: actor.id, status: "PENDING" } });
+  const tx = await ctx.db.transaction.create({ data: { signature, kind, marketId, userId: actor.id, status: "PENDING", outcome: kind === "VAULT_COMMIT" ? outcome : null } });
   return reconcileTransaction(ctx, tx.id);
 }
 
@@ -60,10 +71,14 @@ export async function reconcileTransaction(ctx: ServiceContext, txId: string) {
   const tx = await ctx.db.transaction.findUnique({ where: { id: txId }, include: { user: true, market: { include: { challenge: true } } } });
   if (!tx) throw notFound();
   if (tx.status !== "PENDING") return tx;
-  if (!tx.user?.walletAddress || !tx.market?.marketAddress) {
+  const poolTx = POOL_KINDS.includes(tx.kind);
+  // Stake-pool transactions touch the pool account; trades touch the market.
+  const target = poolTx ? tx.market?.vaultAddress : tx.market?.marketAddress;
+  if (!tx.user?.walletAddress || !target) {
     return ctx.db.transaction.update({ where: { id: tx.id }, data: { status: "FAILED", error: "Missing wallet or market" } });
   }
-  const v = await gw.verifyUserTx(tx.signature, { owner: tx.user.walletAddress, market: tx.market.marketAddress }).catch((e: Error) => ({ status: "PENDING" as const, reason: e.message }));
+  if (poolTx) return reconcilePoolTransaction(ctx, { ...tx, wallet: tx.user.walletAddress, pool: target });
+  const v = await gw.verifyUserTx(tx.signature, { owner: tx.user.walletAddress, market: target }).catch((e: Error) => ({ status: "PENDING" as const, reason: e.message }));
   if (v.status === "PENDING") return ctx.db.transaction.update({ where: { id: tx.id }, data: { attempts: { increment: 1 }, error: v.reason ?? null } });
   if (v.status === "FAILED" || !v.deltas)
     return ctx.db.transaction.update({ where: { id: tx.id }, data: { status: "FAILED", error: v.reason ?? "failed", slot: v.slot ? BigInt(v.slot) : null } });
@@ -71,7 +86,7 @@ export async function reconcileTransaction(ctx: ServiceContext, txId: string) {
   if (!matchesKind(tx.kind, d))
     return ctx.db.transaction.update({ where: { id: tx.id }, data: { status: "FAILED", error: `On-chain balance changes do not match ${tx.kind}` } });
 
-  const market = tx.market;
+  const market = tx.market!;
   const isBuy = tx.kind === "BUY_YES" || tx.kind === "BUY_NO";
   const isSell = tx.kind === "SELL_YES" || tx.kind === "SELL_NO";
   const outcome = tx.kind.endsWith("YES") ? 1 : tx.kind.endsWith("NO") ? 2 : null;
@@ -124,6 +139,52 @@ export async function reconcileTransaction(ctx: ServiceContext, txId: string) {
       await notify(ctx.db, [tx.userId!], { type: "TRADE_CONFIRMED", message: `Trade confirmed: ${tx.kind.replace("_", " ").toLowerCase()} in “${after.challenge.title}”`, link: url, dedupKey: `TX:${tx.signature}` });
     if (tx.kind === "CLAIM_WINNINGS")
       await notify(ctx.db, [tx.userId!], { type: "CLAIM_CONFIRMED", message: `Winnings claimed from “${after.challenge.title}”`, link: url, dedupKey: `TX:${tx.signature}` });
+  }
+  return ctx.db.transaction.findUniqueOrThrow({ where: { id: tx.id } });
+}
+
+/** Stake, claim or refund on a stake pool: verify on-chain, then record it exactly once. */
+async function reconcilePoolTransaction(
+  ctx: ServiceContext,
+  tx: { id: string; signature: string; kind: TxKind; outcome: number | null; userId: string | null; wallet: string; pool: string; market: { id: string; challengeId: string; challenge: { title: string; slug: string } } | null },
+) {
+  const gw = ctx.gateway!;
+  const v = await gw.verifyUserTx(tx.signature, { owner: tx.wallet, market: tx.pool }).catch((e: Error) => ({ status: "PENDING" as const, reason: e.message }));
+  if (v.status === "PENDING") return ctx.db.transaction.update({ where: { id: tx.id }, data: { attempts: { increment: 1 }, error: v.reason ?? null } });
+  if (v.status === "FAILED" || !v.deltas)
+    return ctx.db.transaction.update({ where: { id: tx.id }, data: { status: "FAILED", error: v.reason ?? "failed", slot: v.slot ? BigInt(v.slot) : null } });
+  if (!matchesKind(tx.kind, v.deltas))
+    return ctx.db.transaction.update({ where: { id: tx.id }, data: { status: "FAILED", error: `On-chain balance changes do not match ${tx.kind}` } });
+  let outcome = tx.outcome;
+  if (tx.kind === "VAULT_COMMIT") {
+    // The declared side must match what the wallet actually has staked on-chain.
+    const stake = await gw.readStake({ owner: tx.wallet, pool: tx.pool }).catch(() => null);
+    const has = (side: number | null) => (side === 1 ? (stake?.yes ?? 0n) : side === 2 ? (stake?.no ?? 0n) : 0n) > 0n;
+    if (!has(outcome)) outcome = has(1) ? 1 : has(2) ? 2 : null;
+    if (!outcome) return ctx.db.transaction.update({ where: { id: tx.id }, data: { status: "FAILED", error: "No stake found on-chain for this wallet" } });
+  }
+  const amount = tx.kind === "VAULT_COMMIT" ? -v.deltas.collateral : v.deltas.collateral;
+  const upd = await ctx.db.transaction.updateMany({
+    where: { id: tx.id, status: "PENDING" },
+    data: { status: "CONFIRMED", confirmedAt: ctx.now(), slot: v.slot ? BigInt(v.slot) : null, amount, outcome, error: null },
+  });
+  const m = tx.market!;
+  if (upd.count === 1 && tx.userId) {
+    const url = link(ctx, `/challenges/${m.challenge.slug}`);
+    const usdc = (Number(amount) / 1_000_000).toLocaleString("en-US", { maximumFractionDigits: 2 });
+    if (tx.kind === "VAULT_COMMIT") {
+      const pool = await gw.fetchStakePool(tx.pool).catch(() => null);
+      if (pool) await ctx.db.market.update({ where: { id: m.id }, data: { stakeYes: pool.yesTotal, stakeNo: pool.noTotal } });
+      if (await isOfficial(ctx, tx.userId, m.challengeId)) await flagHostTrade(ctx, m.challengeId, tx.userId, "VAULT_COMMIT");
+      else if (outcome === 2 && (await noBetBlockReason(ctx, tx.userId, m.challengeId))) await flagSelfBet(ctx, m.challengeId, tx.userId, "goalfi_trade");
+      await notify(ctx.db, [tx.userId], { type: "TRADE_CONFIRMED", message: `Stake confirmed: ${usdc} on ${outcome === 1 ? "YES" : "NO"} in “${m.challenge.title}”`, link: url, dedupKey: `TX:${tx.signature}` });
+    } else {
+      await notify(ctx.db, [tx.userId], {
+        type: "CLAIM_CONFIRMED",
+        message: tx.kind === "VAULT_REFUND" ? `Stake returned: ${usdc} from “${m.challenge.title}”` : `Collected ${usdc} from the stake pool of “${m.challenge.title}”`,
+        link: url, dedupKey: `TX:${tx.signature}`,
+      });
+    }
   }
   return ctx.db.transaction.findUniqueOrThrow({ where: { id: tx.id } });
 }

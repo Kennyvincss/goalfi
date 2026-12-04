@@ -1,4 +1,4 @@
-import type { MarketGateway, OnchainMarketState, UserTxResult } from "../gateway";
+import type { MarketGateway, OnchainMarketState, OnchainStakePool, UserTxResult } from "../gateway";
 
 /**
  * TEST-ONLY in-memory MarketGateway. Mirrors the pm-AMM program's observable rules that services
@@ -68,4 +68,79 @@ export class FakeGateway implements MarketGateway {
   holdings = new Map<string, { yes: bigint; no: bigint }>();
   async readHoldings(p: { owner: string; market: string }) { return this.holdings.get(`${p.owner}:${p.market}`) ?? { yes: 0n, no: 0n }; }
   explorerTxUrl(sig: string) { return `https://solscan.io/tx/${sig}?cluster=devnet`; }
+
+  // ── Stake pools ──
+  pools = new Map<string, OnchainStakePool>();
+  /** "owner:pool" → stake. */
+  stakes = new Map<string, { yes: bigint; no: bigint }>();
+  failNextLaunch = false;
+  stakePoolAddressFor(id: bigint) { return `Pool${id.toString().padStart(40, "1")}`; }
+  private newPool(id: bigint, commitEnd: Date, marketEnd: Date): OnchainStakePool {
+    return {
+      address: this.stakePoolAddressFor(id), commitEndTs: Math.floor(commitEnd.getTime() / 1000), marketEndTs: Math.floor(marketEnd.getTime() / 1000),
+      yesTotal: 0n, noTotal: 0n, stakers: 0, minTotal: 2_000_000n, lpBps: 5000, launched: false, market: null, priceBps: 0,
+      settled: false, winningSide: null, payoutPool: 0n, refunding: false, voided: false,
+    };
+  }
+  async createStakePool(p: { onchainId: bigint; name: string; commitEnd: Date; marketEnd: Date }, onSigned: (s: string) => Promise<void>) {
+    const address = this.stakePoolAddressFor(p.onchainId);
+    if (this.pools.has(address)) return { address, signature: null };
+    if (this.failNextCreate) { this.failNextCreate = false; throw new Error("blockhash not found"); }
+    const sig = `PotSig${p.onchainId}`.padEnd(88, "1");
+    await onSigned(sig);
+    this.pools.set(address, this.newPool(p.onchainId, p.commitEnd, p.marketEnd));
+    return { address, signature: sig };
+  }
+  preparedPools: { onchainId: bigint; payer: string; commitEnd: Date; marketEnd: Date }[] = [];
+  async prepareCreatorPaidStakePool(p: { onchainId: bigint; name: string; commitEnd: Date; marketEnd: Date; payer: string }) {
+    this.preparedPools.push(p);
+    return { transaction: Buffer.from(JSON.stringify({ pool: p.onchainId.toString() })).toString("base64"), costLamports: 25_000_000, lastValidBlockHeight: 1000 };
+  }
+  landPreparedPool(onchainId: bigint) {
+    const p = this.preparedPools.find((x) => x.onchainId === onchainId)!;
+    this.pools.set(this.stakePoolAddressFor(onchainId), this.newPool(onchainId, p.commitEnd, p.marketEnd));
+    return `CreatorPotSig${onchainId}`.padEnd(88, "1");
+  }
+  /** Plays a wallet staking (the program's bet_commit). */
+  stake(pool: string, owner: string, side: "YES" | "NO", micro: bigint) {
+    const v = this.pools.get(pool)!;
+    if (this.clock().getTime() / 1000 >= v.commitEndTs) throw new Error("CommitPhaseClosed");
+    const k = `${owner}:${pool}`;
+    const cur = this.stakes.get(k) ?? { yes: 0n, no: 0n };
+    if (cur.yes === 0n && cur.no === 0n) v.stakers++;
+    if (side === "YES") { cur.yes += micro; v.yesTotal += micro; } else { cur.no += micro; v.noTotal += micro; }
+    this.stakes.set(k, cur);
+  }
+  async fetchStakePool(address: string) { const v = this.pools.get(address); return v ? { ...v } : null; }
+  async launchStakePool(p: { address: string; marketOnchainId: bigint }, onSigned: (s: string) => Promise<void>) {
+    const v = this.pools.get(p.address);
+    if (!v) throw new Error("stake pool not found on-chain");
+    if (v.launched) return { market: v.market!, signature: null };
+    if (this.clock().getTime() / 1000 < v.commitEndTs) throw new Error("CommitPhaseNotEnded");
+    const total = v.yesTotal + v.noTotal;
+    const bps = total > 0n ? Number((v.yesTotal * 10_000n) / total) : 0;
+    if (v.yesTotal === 0n || v.noTotal === 0n || bps < 100 || bps > 9900) throw new Error("BetVaultInvalidOdds");
+    const sig = `LaunchSig${p.marketOnchainId}`.padEnd(88, "1");
+    await onSigned(sig);
+    if (this.failNextLaunch) { this.failNextLaunch = false; throw Object.assign(new Error("send failed: Simulation failed. insufficient funds for rent"), { broadcast: false }); }
+    const market = this.marketAddressFor(p.marketOnchainId);
+    Object.assign(v, { launched: true, market, priceBps: bps });
+    this.markets.set(market, { address: market, resolved: false, winningSide: null, endTs: v.marketEndTs, hasLiquidity: true, yesPrice: bps / 10_000, reserveYes: 1, reserveNo: 1, lEff: 1, poolValue: Number(total) / 2 });
+    return { market, signature: sig };
+  }
+  async resolveStakePool(p: { address: string; side: "YES" | "NO" }, onSigned: (s: string) => Promise<void>) {
+    const v = this.pools.get(p.address);
+    if (!v?.launched) throw new Error("stake pool never launched a market");
+    const r = await this.resolveBinaryMarket({ address: v.market!, side: p.side }, onSigned);
+    await this.settleStakePool({ address: p.address });
+    return r;
+  }
+  async settleStakePool(p: { address: string }) {
+    const v = this.pools.get(p.address)!;
+    const m = this.markets.get(v.market!)!;
+    if (v.settled || !m.resolved) return { signature: null };
+    Object.assign(v, { settled: true, winningSide: m.winningSide, payoutPool: v.yesTotal + v.noTotal });
+    return { signature: `SettleSig${p.address.slice(4, 12)}`.padEnd(88, "1") };
+  }
+  async readStake(p: { owner: string; pool: string }) { return this.stakes.get(`${p.owner}:${p.pool}`) ?? null; }
 }

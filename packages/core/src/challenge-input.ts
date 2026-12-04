@@ -42,6 +42,15 @@ export const MarketConfigSchema = z
       initialLiquidityUsdc: z.number().min(1).max(1_000_000),
     }),
     z.object({
+      /**
+       * Stake pool: people stake YES or NO into a pot; when staking closes the pot launches the
+       * market and becomes its liquidity, so the creator funds nothing.
+       */
+      type: z.literal("BET_VAULT"),
+      /** How long staking stays open after the challenge is confirmed. */
+      stakeHours: z.number().min(PM_AMM_LIMITS.COMMIT_MIN_SECS / 3600).max(PM_AMM_LIMITS.COMMIT_MAX_SECS / 3600),
+    }),
+    z.object({
       type: z.literal("COMMITMENT_VAULT"),
       /** Commit phase length before the market can launch. */
       commitHours: z.number().min(1 / 60).max(7 * 24),
@@ -161,6 +170,11 @@ export const CreateChallengeSchema = z
       if (secs > PM_AMM_LIMITS.MARKET_MAX_SECS)
         ctx.addIssue({ code: "custom", path: ["endDate"], message: "Markets can run at most 30 days (pm-AMM limit)" });
     }
+    if (c.market.type === "BET_VAULT") {
+      const close = Date.now() + c.market.stakeHours * 3_600_000;
+      if (close + PM_AMM_LIMITS.MARKET_MIN_SECS * 1000 > c.endDate.getTime())
+        ctx.addIssue({ code: "custom", path: ["market", "stakeHours"], message: "Staking must close at least 5 minutes before the challenge ends" });
+    }
     if (c.market.type === "COMMITMENT_VAULT") {
       const commitEnd = Date.now() + c.market.commitHours * 3_600_000;
       if (commitEnd >= c.endDate.getTime())
@@ -170,6 +184,16 @@ export const CreateChallengeSchema = z
       ctx.addIssue({ code: "custom", path: ["market"], message: "Multi-outcome markets bucket a participant count; use a per-participant rule" });
   });
 export type CreateChallengeInput = z.infer<typeof CreateChallengeSchema>;
+
+/**
+ * When a stake pool's staking closes, for a pool created at `now`: the configured hours, but always
+ * leaving the market its 5-minute minimum before the challenge ends. Null if there's no time left.
+ */
+export function stakeCloseTime(now: Date, endDate: Date, stakeHours: number): Date | null {
+  const latest = endDate.getTime() - PM_AMM_LIMITS.MARKET_MIN_SECS * 1000 - 60_000;
+  const close = Math.min(now.getTime() + stakeHours * 3_600_000, latest);
+  return close - now.getTime() >= PM_AMM_LIMITS.COMMIT_MIN_SECS * 1000 ? new Date(close) : null;
+}
 
 /** On-chain market name: the question truncated to the program's 64-byte limit on a char boundary. */
 export function onchainMarketName(question: string): string {

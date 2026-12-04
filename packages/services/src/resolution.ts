@@ -1,5 +1,6 @@
 import { award, usesAppMetric, evaluateResolution, resolutionAwards, SuccessRuleSchema, verifierAwards, type ResolutionReport } from "@goalfi/core";
 import { plainChainError } from "./chain-errors";
+import { launchOrRefund, settleAfterResolution } from "./stake-pools";
 import { z } from "zod";
 import { requireView } from "./authz";
 import { link, overrideApprovalUsdc, type Actor, type ServiceContext } from "./context";
@@ -108,9 +109,15 @@ export async function executeResolution(
   resolverId: string | null,
   meta: Record<string, unknown> = {},
 ) {
-  const c = await ctx.db.challenge.findUnique({ where: { id: challengeId }, include: { market: true } });
+  let c = await ctx.db.challenge.findUnique({ where: { id: challengeId }, include: { market: true } });
   if (!c) throw notFound("Challenge not found");
   await assertNotPaused(ctx, "Settling challenges");
+  if (c.market?.marketType === "BET_VAULT" && c.market.status === "FUNDING") {
+    // Staking has closed by now: launch the pool's market (or refund it) before settling.
+    await launchOrRefund(ctx, c.market.id);
+    c = await ctx.db.challenge.findUniqueOrThrow({ where: { id: challengeId }, include: { market: true } });
+    if (c.market?.status === "FUNDING") throw conflict("Its stake pool is still open, or its market couldn't launch yet. Try again in a few minutes.");
+  }
   const m = c.market && !["CREATING", "FAILED"].includes(c.market.status) && onActiveNetwork(ctx, c.market) ? c.market : null;
   if (c.market && !m && c.market.status !== "FAILED")
     await ctx.db.market.update({ where: { id: c.market.id }, data: { status: "FAILED", lastError: onActiveNetwork(ctx, c.market) ? "Never created on-chain; resolved off-chain" : "Market on another Solana network; resolved off-chain" } });
@@ -130,9 +137,13 @@ export async function executeResolution(
     }
     await ctx.db.market.update({ where: { id: m.id }, data: { status: "RESOLVING", winningOutcome: outcome === "YES" ? 1 : 2, updatedAt: ctx.now() } });
     try {
-      const res = await gw.resolveBinaryMarket({ address: m.marketAddress, side: outcome }, async (sig) => {
+      const onSigned = async (sig: string) => {
         await ctx.db.market.update({ where: { id: m.id }, data: { resolutionSignature: sig } });
-      });
+      };
+      // A stake pool's market is resolved through the pool (it is the market's authority), which also settles the pot.
+      const res = m.marketType === "BET_VAULT" && m.vaultAddress
+        ? await gw.resolveStakePool({ address: m.vaultAddress, side: outcome }, onSigned)
+        : await gw.resolveBinaryMarket({ address: m.marketAddress, side: outcome }, onSigned);
       if (res.signature) await ctx.db.market.update({ where: { id: m.id }, data: { resolutionSignature: res.signature } });
     } catch (err) {
       const msg = plainChainError((err as Error).message, gw.authority);
@@ -150,7 +161,9 @@ export async function executeResolution(
       throw new ServiceError(502, `Settling on Solana failed: ${msg}`);
     }
   }
-  return finalizeResolution(ctx, c.id, outcome, resolverId);
+  const done = await finalizeResolution(ctx, c.id, outcome, resolverId);
+  if (m?.marketType === "BET_VAULT") await settleAfterResolution(ctx, m.id);
+  return done;
 }
 
 /**
